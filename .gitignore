@@ -1,0 +1,9 @@
+obj/
+/ifj26
+*.o
+*.d
+*.zip
+*.dSYM/
+.DS_Store
+__MACOSX/
+tests/out/

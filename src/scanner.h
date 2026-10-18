@@ -54,6 +54,10 @@ typedef enum {
     T_GREATER_EQ,
     T_EQ,
     T_NOT_EQ,
+    T_PLUS_EQ,
+    T_MINUS_EQ,
+    T_MUL_EQ,
+    T_DIV_EQ,
     T_ASSIGN,
 
     T_LPAREN,
@@ -71,7 +75,8 @@ typedef enum {
     T_PIPE,
     T_LBRACKET,
     T_RBRACKET,
-    T_CONCAT
+    T_CONCAT,
+    T_UNDERSCORE
 } TokenType;
 
 typedef struct {
@@ -85,6 +90,7 @@ typedef struct {
 typedef struct {
     FILE *input;
     int line;
+    int column;
     int returned[4];
     int returned_count;
 

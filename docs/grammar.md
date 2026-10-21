@@ -1,3 +1,4 @@
+```
 1   <program>                -> KW_IMPORT T_IDENT T_DOT T_MUL T_EOL <function_list> T_EOF
 2   <function_list>          -> <function_def> <function_list>
 3   <function_list>          -> ε
@@ -37,3 +38,4 @@
 37  <after_identifier>       -> <expression_rest> <statement_end>
 38  <return_value>           -> <expression>
 39  <return_value>           -> ε
+```

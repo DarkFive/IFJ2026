@@ -14,7 +14,8 @@ typedef enum {
     SYM_ID,
     SYM_LPAREN,
     SYM_RPAREN,
-    SYM_END
+    SYM_END,
+    SYM_EXPR
 } PrecSymbol;
 
 #define SH '<'
@@ -33,3 +34,52 @@ static const char prec_table[9][9] = {
     {ER,RD,RD,RD,RD,ER,ER,RD,RD},   //RPAREN
     {SH,SH,SH,SH,SH,SH,SH,ER,ER}    //END
 };
+
+typedef struct {
+    PrecSymbol symbol;
+    //ASTNode *ast_node;
+    struct StackNode *next;
+} StackNode;
+
+static void stack_push(StackNode **top,PrecSymbol symbol/*,ASTNode *node */)
+{
+    StackNode *new_node = malloc(sizeof(StackNode));
+    if(new_node == NULL) {
+        fprintf(stderr, "Memory allocation failed\n");
+        exit(EXIT_FAILURE);
+    }
+    new_node->symbol = symbol;
+    //new_node->ast_node = node;
+    new_node->next = *top;
+    *top = new_node;
+}
+
+static void stack_pop(StackNode **top)
+{
+    if(*top == NULL) {
+        fprintf(stderr, "Stack underflow\n");
+        exit(EXIT_FAILURE);
+    }
+    StackNode *temp = *top;
+    *top = (*top)->next;
+    free(temp);
+}
+
+static PrecSymbol get_top_terminal(StackNode *top)
+{
+    StackNode *current = top;
+    while(current)
+    {
+        if(current->symbol != SYM_EXPR)
+        {
+            return current->symbol;
+        }
+        current = current->next;
+    }
+    return SYM_END; // Return SYM_END if no terminal is found
+}
+
+void parse_expression()
+{
+    
+}

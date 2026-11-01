@@ -37,10 +37,11 @@ static const char prec_table[9][9] = {
     {SH,SH,SH,SH,SH,SH,SH,ER,ER}    //END
 };
 
-typedef struct {
-    PrecSymbol symbol;
+typedef struct StackNode{
+    PrecSymbol symbol;    
+    TokenType token_type;
     AstNode *ast_node;
-    struct StackNode *next;
+    struct StackNode *next;    
 } StackNode;
 
 static void stack_push(StackNode **top,PrecSymbol symbol,AstNode *node)
@@ -56,7 +57,7 @@ static void stack_push(StackNode **top,PrecSymbol symbol,AstNode *node)
     *top = new_node;
 }
 
-static void stack_pop(StackNode **top)
+static StackNode *stack_pop(StackNode **top)
 {
     if(*top == NULL) {
         fprintf(stderr, "Stack underflow\n");
@@ -64,7 +65,7 @@ static void stack_pop(StackNode **top)
     }
     StackNode *temp = *top;
     *top = (*top)->next;
-    free(temp);
+    return temp;
 }
 
 static PrecSymbol get_top_terminal(StackNode *top)
@@ -175,7 +176,7 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
 
     Token current_token;
     if(get_token(input, &current_token) != ERR_OK) {
-        fprintf(stderr, "Error getting token during prec analysis\n");
+        *err = ERR_INTERNAL;
         return NULL;
     }
 
@@ -186,23 +187,29 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
 
         if(top_term == SYM_END && input_sym == SYM_END)
         {
+            if (stack->next != NULL && stack->next->symbol == SYM_EXPR && stack->next->next != NULL && stack->next->next->symbol == SYM_END)
+            {
+                AstNode *final_ast = stack->next->ast_node;
+                return final_ast;
+            }
             break;
         }
 
-        switch(prec_table[top_term][input_sym])
+        char rule = prec_table[top_term][input_sym];
+        if (rule == '<' || rule == '=')
         {
-            case '<':
-                
-            case '>':
+            AstNode *leaf = NULL;
+            if (input_sym == SYM_ID)
+            {
+                leaf = create_leaf_node(&current_token);
+            }
+            stack_push(&stack,input_sym,leaf);
 
-            break;
-            case '=':            
-
-            break;
-            default:
+            if(get_token(input, &current_token) != ERR_OK) {
+                *err = ERR_INTERNAL;
                 return NULL;
-        }
-        
+            }                
+        }                                
 
         
     }

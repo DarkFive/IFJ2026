@@ -1,6 +1,5 @@
 #include "expr.h"
 #include "ast.h"
-#include "parser.h"
 #include "scanner.h"
 #include "error.h"
 #include <stdio.h>
@@ -8,7 +7,7 @@
 
 
 typedef enum {
-    SYM_UNARY_MINUS,
+    SYM_UNARY_MINUS,//TODO
     SYM_MUL_DIV,
     SYM_ADD_SUB,
     SYM_REL,
@@ -44,7 +43,7 @@ typedef struct StackNode{
     struct StackNode *next;    
 } StackNode;
 
-static void stack_push(StackNode **top,PrecSymbol symbol,AstNode *node)
+static void stack_push(StackNode **top,PrecSymbol symbol,TokenType token_type,AstNode *node)
 {
     StackNode *new_node = malloc(sizeof(StackNode));
     if(new_node == NULL) {
@@ -52,6 +51,7 @@ static void stack_push(StackNode **top,PrecSymbol symbol,AstNode *node)
         exit(EXIT_FAILURE);
     }
     new_node->symbol = symbol;
+    new_node->token_type = token_type;
     new_node->ast_node = node;
     new_node->next = *top;
     *top = new_node;
@@ -172,7 +172,7 @@ static AstNode *create_leaf_node(Token *token)
 AstNode *parse_expression(Scanner *input,ErrorCode *err)
 {
     StackNode *stack = NULL;
-    stack_push(&stack, SYM_END,NULL);
+    stack_push(&stack, SYM_END,0,NULL);
 
     Token current_token;
     if(get_token(input, &current_token) != ERR_OK) {
@@ -203,17 +203,88 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
             {
                 leaf = create_leaf_node(&current_token);
             }
-            stack_push(&stack,input_sym,leaf);
+            stack_push(&stack,input_sym,current_token.type,leaf);
 
             if(get_token(input, &current_token) != ERR_OK) {
                 *err = ERR_INTERNAL;
                 return NULL;
             }                
-        }                                
+        }else if (rule == '>')
+        {
+            if (top_term == SYM_RPAREN) //grammar E::(E)
+            {
+                StackNode *rparen = stack_pop(&stack);
+                StackNode *expr = stack_pop(&stack);
+                StackNode *lparen = stack_pop(&stack);
 
-        
+                AstNode *inner_ast = expr->ast_node;
+
+                free(rparen);
+                free(expr);
+                free(lparen);
+
+                stack_push(&stack,SYM_EXPR,0,inner_ast);
+            }else if (top_term == SYM_ID) //grammar E::i
+            {
+                StackNode *literal = stack_pop(&stack);
+
+                AstNode *leaf_ast = literal->ast_node;
+                free(literal);
+
+                stack_push(&stack,SYM_EXPR,0,leaf_ast);
+            }else{ //grammar E::E op E
+
+                StackNode *right = stack_pop(&stack);
+                StackNode *op = stack_pop(&stack);
+                StackNode *left = stack_pop(&stack);
+
+                AstBinaryOp bin_op;
+
+                if (op->symbol == SYM_ADD_SUB)
+                {
+                    if (op->token_type == T_PLUS)
+                    {
+                        bin_op = BIN_ADD;
+                    }else{
+                        bin_op = BIN_SUB;
+                    }                    
+                }else if (op->symbol == SYM_MUL_DIV)
+                {
+                    if (op->token_type  == T_MUL)
+                    {
+                        bin_op = BIN_MUL;
+                    }else{
+                        bin_op = BIN_DIV;
+                    }                    
+                }else if (op->symbol == SYM_REL)
+                {
+                    if (op->token_type  == T_LESS)
+                    {
+                        bin_op = BIN_LT;
+                    }else if (op->token_type  == T_LESS_EQ)
+                    {
+                        bin_op = BIN_LE;
+                    }else if (op->token_type  == T_GREATER)
+                    {
+                        bin_op = BIN_GT;
+                    }else{
+                        bin_op = BIN_GE;
+                    }                                                            
+                }
+                
+                AstNode *new_ast = ast_new(NODE_BIN_OPERATION,0);
+                new_ast->as.binary.op = bin_op;
+                new_ast->as.binary.left = left->ast_node;
+                new_ast->as.binary.right = right->ast_node;
+
+                free(right);
+                free(op);
+                free(left);
+
+                stack_push(&stack,SYM_EXPR,0,new_ast);
+            }                                    
+        }                                   
     }
     
-    return NULL;
- 
+    return NULL; 
 }

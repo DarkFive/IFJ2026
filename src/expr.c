@@ -5,7 +5,6 @@
 #include "error.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <ctype.h>
 
 
 typedef enum {
@@ -40,11 +39,11 @@ static const char prec_table[9][9] = {
 
 typedef struct {
     PrecSymbol symbol;
-    //ASTNode *ast_node;
+    AstNode *ast_node;
     struct StackNode *next;
 } StackNode;
 
-static void stack_push(StackNode **top,PrecSymbol symbol/*,ASTNode *node */)
+static void stack_push(StackNode **top,PrecSymbol symbol,AstNode *node)
 {
     StackNode *new_node = malloc(sizeof(StackNode));
     if(new_node == NULL) {
@@ -52,7 +51,7 @@ static void stack_push(StackNode **top,PrecSymbol symbol/*,ASTNode *node */)
         exit(EXIT_FAILURE);
     }
     new_node->symbol = symbol;
-    //new_node->ast_node = node;
+    new_node->ast_node = node;
     new_node->next = *top;
     *top = new_node;
 }
@@ -114,14 +113,69 @@ static PrecSymbol token_to_prec_symbol(TokenType type)
     }
 }
 
-int parse_expression(Scanner *scanner)//repair after getting AST
+static AstNode *create_leaf_node(Token *token)
+{
+    AstNode *node = NULL;
+
+    switch (token->type)
+    {
+        case T_INT:
+            node = ast_new(NODE_INT_LITERAL,token->line);
+            if(node != NULL)
+            {
+                node->as.int_value = token->int_value;
+            }
+            break;
+        case T_DOUBLE:
+            node = ast_new(NODE_DOUBLE_LITERAL,token->line);
+            if(node != NULL)
+            {
+                node->as.double_value = token->double_value;
+            }
+            break;
+        case T_STRING:
+            node = ast_new(NODE_STRING_LITERAL,token->line);
+            if (node != NULL)
+            {
+                node->as.string_value = token->str;
+            }
+            break;
+        case T_IDENT:
+            node = ast_new(NODE_IDENT, token->line);
+            if (node != NULL)
+            {
+                node->as.ident = token->str;
+            }
+            break;
+        case KW_TRUE:
+            node = ast_new(NODE_INT_LITERAL,token->line);
+            if (node != NULL)
+            {
+                node->as.int_value = 1;
+            }
+            break;
+        case KW_FALSE:
+            node = ast_new(NODE_INT_LITERAL,token->line);
+            if (node != NULL)
+            {
+                node->as.int_value = 0;
+            }
+            break;
+        default:
+            break;
+    }
+
+    return node;
+}
+
+AstNode *parse_expression(Scanner *input,ErrorCode *err)
 {
     StackNode *stack = NULL;
-    stack_push(&stack, SYM_END);
+    stack_push(&stack, SYM_END,NULL);
 
     Token current_token;
-    if(get_token(scanner, &current_token) != ERR_OK) {
-        fprintf(stderr, "Error getting token in prec analysis\n");
+    if(get_token(input, &current_token) != ERR_OK) {
+        fprintf(stderr, "Error getting token during prec analysis\n");
         return NULL;
     }
 
@@ -130,24 +184,29 @@ int parse_expression(Scanner *scanner)//repair after getting AST
         PrecSymbol top_term = get_top_terminal(stack);
         PrecSymbol input_sym = token_to_prec_symbol(current_token.type);
 
-        char relation = prec_table[top_term][input_sym];
-        if (relation == '<'){
-            /*code for shift*/
-        } else if (relation == '>'){
-            /* code for reduction */
-        } else if (relation == '='){
-
-        } else{
-            //CHYBA
-            return NULL;
-        }
-        
-
         if(top_term == SYM_END && input_sym == SYM_END)
         {
             break;
         }
-    }
 
-    //return ast(stack);
+        switch(prec_table[top_term][input_sym])
+        {
+            case '<':
+                
+            case '>':
+
+            break;
+            case '=':            
+
+            break;
+            default:
+                return NULL;
+        }
+        
+
+        
+    }
+    
+    return NULL;
+ 
 }

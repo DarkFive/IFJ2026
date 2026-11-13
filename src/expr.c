@@ -81,7 +81,7 @@ static PrecSymbol get_top_terminal(StackNode *top)
     return SYM_END; // Return SYM_END if no terminal is found
 }
 
-static PrecSymbol token_to_prec_symbol(TokenType type)
+static PrecSymbol token_to_prec_symbol(TokenType type,StackNode *stack)
 {
     switch(type)
     {
@@ -93,7 +93,13 @@ static PrecSymbol token_to_prec_symbol(TokenType type)
         case KW_FALSE: return SYM_ID;
 
         case T_PLUS: return SYM_ADD_SUB;
-        case T_MINUS: return SYM_ADD_SUB;
+        case T_MINUS: 
+            if(stack != NULL && (stack->symbol == SYM_EXPR || stack->symbol == SYM_RPAREN))
+            {
+                return SYM_ADD_SUB;
+            }else{
+                return SYM_UNARY_MINUS; 
+            }
 
         case T_MUL: return SYM_MUL_DIV;
         case T_DIV: return SYM_MUL_DIV;
@@ -203,7 +209,7 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
     while(1)
     {
         PrecSymbol top_term = get_top_terminal(stack);
-        PrecSymbol input_sym = token_to_prec_symbol(current_token.type);
+        PrecSymbol input_sym = token_to_prec_symbol(current_token.type,stack);
 
         if(top_term == SYM_END && input_sym == SYM_END)
         {
@@ -332,6 +338,53 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
                     *err = ERR_INTERNAL;
                     break;
                 }
+            }else if(top_term == SYM_UNARY_MINUS){ //grammar E::-E
+                StackNode *operand = stack_pop(&stack);
+                StackNode *op = stack_pop(&stack);
+                if(operand == NULL || op == NULL){
+                    *err = ERR_SYNTAX;
+                    if(operand != NULL){
+                        ast_free(operand->ast_node);
+                        free(operand);                        
+                    }
+                    if(op != NULL){
+                        ast_free(op->ast_node);
+                        free(op);                        
+                    }
+                    break;
+                }
+
+                if(operand->symbol != SYM_EXPR || op->symbol != SYM_UNARY_MINUS || operand->ast_node == NULL) {
+                    *err = ERR_SYNTAX;
+                    ast_free(operand->ast_node);
+                    free(operand);
+                    ast_free(op->ast_node);
+                    free(op);
+                    break;
+                }
+
+                AstNode *new_ast = ast_new(NODE_UNARY_OPERATION,0);
+                if(new_ast == NULL) {
+                    *err = ERR_INTERNAL;
+                    ast_free(operand->ast_node);
+                    free(operand);
+                    ast_free(op->ast_node);
+                    free(op);
+                    break;
+                }
+
+                new_ast->as.unary.op = UNARY_MINUS;
+                new_ast->as.unary.operand = operand->ast_node;
+
+                free(operand);
+                free(op);
+
+                if(stack_push(&stack,SYM_EXPR,0,new_ast) != 0) {
+                    ast_free(new_ast);
+                    *err = ERR_INTERNAL;
+                    break;
+                }
+
             }else{ //grammar E::E op E
 
                 StackNode *right = stack_pop(&stack);

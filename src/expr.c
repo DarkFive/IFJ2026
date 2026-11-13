@@ -234,9 +234,7 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
                 }
             }
             if(stack_push(&stack,input_sym,current_token.type,leaf) != 0) {
-                if(leaf != NULL){
-                    ast_free(leaf);                    
-                }
+                ast_free(leaf);
                 *err = ERR_INTERNAL;                
                 break;
             }
@@ -251,56 +249,71 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
             if (top_term == SYM_RPAREN) //grammar E::(E)
             {
                 StackNode *rparen = stack_pop(&stack);
-                StackNode *expr = stack_pop(&stack);
-                StackNode *lparen = stack_pop(&stack);
-                if(lparen == NULL || expr == NULL || rparen == NULL) {
+                StackNode *second = stack_pop(&stack);
+
+                if(rparen == NULL || second == NULL) {
                     *err = ERR_SYNTAX;
-                    if(lparen != NULL){
-                        ast_free(lparen->ast_node);
-                        free(lparen);                        
-                    };
-                    if(expr != NULL){
-                        ast_free(expr->ast_node);
-                        free(expr);                        
-                    };
                     if(rparen != NULL){
                         ast_free(rparen->ast_node);
                         free(rparen);                        
                     }
-                    break;
-                }
-                if(lparen->symbol != SYM_LPAREN || rparen->symbol != SYM_RPAREN || expr->symbol != SYM_EXPR) {
-                    *err = ERR_SYNTAX;
-                    ast_free(rparen->ast_node);
-                    free(rparen);
-                    ast_free(expr->ast_node);
-                    free(expr);                    
-                    ast_free(lparen->ast_node);
-                    free(lparen);
-                    
-                    break;
-                }
-
-                AstNode *inner_ast = expr->ast_node;
-                if(inner_ast == NULL) {
-                    *err = ERR_INTERNAL;
-                    free(rparen);
-                    free(expr);
-                    free(lparen);
-                    break;
-                }
-
-                free(rparen);
-                free(expr);
-                free(lparen);
-
-                if(stack_push(&stack,SYM_EXPR,0,inner_ast) != 0) {
-                    if(inner_ast != NULL){
-                        ast_free(inner_ast);                        
+                    if(second != NULL){
+                        ast_free(second->ast_node);
+                        free(second);                        
                     }
-                    *err = ERR_INTERNAL;
                     break;
                 }
+
+                if(second->symbol == SYM_LPAREN) //Case E::()
+                {
+                    free(rparen);
+                    free(second);
+
+                    AstNode *new_ast = ast_new(NODE_UNIT_LITERAL,0);
+                    if(new_ast == NULL) {
+                        *err = ERR_INTERNAL;
+                        break;
+                    }
+
+                    if(stack_push(&stack,SYM_EXPR,0,new_ast) != 0) {                        
+                        ast_free(new_ast);                                                    
+                        *err = ERR_INTERNAL;
+                        break;
+                    }
+                }else{ //Case E::(E)
+                    StackNode *lparen = stack_pop(&stack);
+                    if(lparen == NULL || lparen->symbol != SYM_LPAREN || second->symbol != SYM_EXPR) {
+                        *err = ERR_SYNTAX;
+                        ast_free(rparen->ast_node);
+                        free(rparen);
+                        ast_free(second->ast_node);
+                        free(second);
+                        if(lparen != NULL){
+                            ast_free(lparen->ast_node);
+                            free(lparen);                            
+                        }
+                        break;
+                    }                    
+
+                    AstNode *inner_ast = second->ast_node;
+                    if(inner_ast == NULL) {
+                        *err = ERR_INTERNAL;
+                        free(rparen);
+                        free(second);
+                        free(lparen);
+                        break;
+                    }
+
+                    free(rparen);
+                    free(second);
+                    free(lparen);
+
+                    if(stack_push(&stack,SYM_EXPR,0,inner_ast) != 0) {
+                        ast_free(inner_ast);
+                        *err = ERR_INTERNAL;
+                        break;
+                    }
+                }                                
             }else if (top_term == SYM_ID) //grammar E::i
             {
                 StackNode *literal = stack_pop(&stack);
@@ -424,9 +437,7 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
                 free(left);
 
                 if(stack_push(&stack,SYM_EXPR,0,new_ast) != 0) {
-                    if(new_ast != NULL){
-                        ast_free(new_ast);                        
-                    }
+                    ast_free(new_ast);
                     *err = ERR_INTERNAL;
                     break;
                 }

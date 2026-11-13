@@ -43,25 +43,24 @@ typedef struct StackNode{
     struct StackNode *next;    
 } StackNode;
 
-static void stack_push(StackNode **top,PrecSymbol symbol,TokenType token_type,AstNode *node)
+static int stack_push(StackNode **top,PrecSymbol symbol,TokenType token_type,AstNode *node)
 {
     StackNode *new_node = malloc(sizeof(StackNode));
     if(new_node == NULL) {
-        fprintf(stderr, "Memory allocation failed\n");
-        exit(EXIT_FAILURE);
+        return -1;        
     }
     new_node->symbol = symbol;
     new_node->token_type = token_type;
     new_node->ast_node = node;
     new_node->next = *top;
     *top = new_node;
+    return 0; 
 }
 
 static StackNode *stack_pop(StackNode **top)
 {
     if(*top == NULL) {
-        fprintf(stderr, "Stack underflow\n");
-        exit(EXIT_FAILURE);
+        return NULL;        
     }
     StackNode *temp = *top;
     *top = (*top)->next;
@@ -169,14 +168,35 @@ static AstNode *create_leaf_node(Token *token)
     return node;
 }
 
+static void stack_free(StackNode **top)
+{
+    while (*top != NULL)
+    {
+        StackNode *temp = *top;
+        *top = (*top)->next;
+        if(temp->ast_node != NULL)
+        {
+            ast_free(temp->ast_node);
+        }
+        free(temp);
+    }
+}
+
 AstNode *parse_expression(Scanner *input,ErrorCode *err)
 {
+    *err = ERR_OK;
     StackNode *stack = NULL;
-    stack_push(&stack, SYM_END,0,NULL);
+    if(stack_push(&stack,SYM_END,0,NULL) != 0) {
+        *err = ERR_INTERNAL;
+        stack_free(&stack);
+        return NULL;
+    }
 
     Token current_token;
-    if(get_token(input, &current_token) != ERR_OK) {
-        *err = ERR_INTERNAL;
+    ErrorCode token_err = get_token(input, &current_token);
+    if(token_err != ERR_OK) {
+        *err = token_err;
+        stack_free(&stack);
         return NULL;
     }
 
@@ -187,13 +207,19 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
 
         if(top_term == SYM_END && input_sym == SYM_END)
         {
-            if (stack->next != NULL && stack->next->symbol == SYM_EXPR && stack->next->next != NULL && stack->next->next->symbol == SYM_END)
+            if (stack != NULL && stack->symbol == SYM_EXPR && stack->next != NULL && stack->next->symbol == SYM_END)
             {
-                AstNode *final_ast = stack->next->ast_node;
+                AstNode *final_ast = stack->ast_node;
+                StackNode *expr_node = stack_pop(&stack);
+                StackNode *end_node = stack_pop(&stack);
+                free(expr_node);
+                free(end_node);
                 return final_ast;
             }
+            *err = ERR_SYNTAX;            
             break;
         }
+        
 
         char rule = prec_table[top_term][input_sym];
         if (rule == '<' || rule == '=')
@@ -202,41 +228,129 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
             if (input_sym == SYM_ID)
             {
                 leaf = create_leaf_node(&current_token);
+                if(leaf == NULL) {
+                    *err = ERR_INTERNAL;                    
+                    break;
+                }
             }
-            stack_push(&stack,input_sym,current_token.type,leaf);
+            if(stack_push(&stack,input_sym,current_token.type,leaf) != 0) {
+                if(leaf != NULL){
+                    ast_free(leaf);                    
+                }
+                *err = ERR_INTERNAL;                
+                break;
+            }
 
-            if(get_token(input, &current_token) != ERR_OK) {
-                *err = ERR_INTERNAL;
-                return NULL;
-            }                
-        }else if (rule == '>')
+            ErrorCode token_err = get_token(input, &current_token);
+            if(token_err != ERR_OK) {
+                *err = token_err;
+                break;
+            }              
+        }else if (rule == '>')        
         {
             if (top_term == SYM_RPAREN) //grammar E::(E)
             {
                 StackNode *rparen = stack_pop(&stack);
                 StackNode *expr = stack_pop(&stack);
                 StackNode *lparen = stack_pop(&stack);
+                if(lparen == NULL || expr == NULL || rparen == NULL) {
+                    *err = ERR_SYNTAX;
+                    if(lparen != NULL){
+                        ast_free(lparen->ast_node);
+                        free(lparen);                        
+                    };
+                    if(expr != NULL){
+                        ast_free(expr->ast_node);
+                        free(expr);                        
+                    };
+                    if(rparen != NULL){
+                        ast_free(rparen->ast_node);
+                        free(rparen);                        
+                    }
+                    break;
+                }
+                if(lparen->symbol != SYM_LPAREN || rparen->symbol != SYM_RPAREN || expr->symbol != SYM_EXPR) {
+                    *err = ERR_SYNTAX;
+                    ast_free(rparen->ast_node);
+                    free(rparen);
+                    ast_free(expr->ast_node);
+                    free(expr);                    
+                    ast_free(lparen->ast_node);
+                    free(lparen);
+                    
+                    break;
+                }
 
                 AstNode *inner_ast = expr->ast_node;
+                if(inner_ast == NULL) {
+                    *err = ERR_INTERNAL;
+                    free(rparen);
+                    free(expr);
+                    free(lparen);
+                    break;
+                }
 
                 free(rparen);
                 free(expr);
                 free(lparen);
 
-                stack_push(&stack,SYM_EXPR,0,inner_ast);
+                if(stack_push(&stack,SYM_EXPR,0,inner_ast) != 0) {
+                    if(inner_ast != NULL){
+                        ast_free(inner_ast);                        
+                    }
+                    *err = ERR_INTERNAL;
+                    break;
+                }
             }else if (top_term == SYM_ID) //grammar E::i
             {
                 StackNode *literal = stack_pop(&stack);
+                if(literal == NULL) {
+                    *err = ERR_INTERNAL;
+                    break;
+                }
 
                 AstNode *leaf_ast = literal->ast_node;
                 free(literal);
 
-                stack_push(&stack,SYM_EXPR,0,leaf_ast);
+                if(stack_push(&stack,SYM_EXPR,0,leaf_ast) != 0) {
+                    if(leaf_ast != NULL){
+                        ast_free(leaf_ast);                        
+                    }
+                    *err = ERR_INTERNAL;
+                    break;
+                }
             }else{ //grammar E::E op E
 
                 StackNode *right = stack_pop(&stack);
                 StackNode *op = stack_pop(&stack);
                 StackNode *left = stack_pop(&stack);
+                
+                if(left == NULL || right == NULL || op == NULL) {
+                    *err = ERR_SYNTAX;
+                    if(left != NULL){
+                        ast_free(left->ast_node);
+                        free(left);                        
+                    }
+                    if(right != NULL){
+                        ast_free(right->ast_node);
+                        free(right);                        
+                    }
+                    if(op != NULL){
+                        ast_free(op->ast_node);
+                        free(op);                        
+                    }
+                    break;
+                }
+                if(left->symbol != SYM_EXPR || right->symbol != SYM_EXPR) {
+                    *err = ERR_SYNTAX;
+                    ast_free(right->ast_node);
+                    free(right);
+                    ast_free(op->ast_node);
+                    free(op);
+                    ast_free(left->ast_node);
+                    free(left);                    
+                    break;
+                }
 
                 AstBinaryOp bin_op;
 
@@ -270,9 +384,37 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
                     }else{
                         bin_op = BIN_GE;
                     }                                                            
+                }else if (op->symbol == SYM_EQ)
+                {
+                    if (op->token_type  == T_EQ)
+                    {
+                        bin_op = BIN_EQ;
+                    }else{
+                        bin_op = BIN_NE;
+                    }
+                }else{
+                    *err = ERR_SYNTAX;
+                    ast_free(right->ast_node);
+                    free(right);                    
+                    ast_free(op->ast_node);
+                    free(op);                                        
+                    ast_free(left->ast_node);
+                    free(left);
+                    break;
                 }
-                
+
                 AstNode *new_ast = ast_new(NODE_BIN_OPERATION,0);
+                if(new_ast == NULL) {
+                    *err = ERR_INTERNAL;
+                    ast_free(left->ast_node);
+                    ast_free(right->ast_node);
+                    ast_free(op->ast_node);
+                    free(right);
+                    free(op);
+                    free(left);
+                    break;
+                }
+
                 new_ast->as.binary.op = bin_op;
                 new_ast->as.binary.left = left->ast_node;
                 new_ast->as.binary.right = right->ast_node;
@@ -281,10 +423,20 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
                 free(op);
                 free(left);
 
-                stack_push(&stack,SYM_EXPR,0,new_ast);
+                if(stack_push(&stack,SYM_EXPR,0,new_ast) != 0) {
+                    if(new_ast != NULL){
+                        ast_free(new_ast);                        
+                    }
+                    *err = ERR_INTERNAL;
+                    break;
+                }
             }                                    
-        }                                   
+        }else
+        {
+            *err = ERR_SYNTAX;
+            break;
+        }       
     }
-    
+    stack_free(&stack);
     return NULL; 
 }

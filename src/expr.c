@@ -7,7 +7,7 @@
 
 
 typedef enum {
-    SYM_UNARY_MINUS,//TODO
+    SYM_UNARY_MINUS,
     SYM_MUL_DIV,
     SYM_ADD_SUB,
     SYM_REL,
@@ -94,7 +94,7 @@ static PrecSymbol token_to_prec_symbol(TokenType type,StackNode *stack)
 
         case T_PLUS: return SYM_ADD_SUB;
         case T_MINUS: 
-            if(stack != NULL && (stack->symbol == SYM_EXPR || stack->symbol == SYM_RPAREN))
+            if(stack != NULL && (stack->symbol == SYM_EXPR || stack->symbol == SYM_ID || stack->symbol == SYM_RPAREN))
             {
                 return SYM_ADD_SUB;
             }else{

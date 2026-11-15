@@ -58,6 +58,13 @@ ErrorCode symtable_add_function(SymTable *t, const char *name, int line, Symbol 
 // ak funkcia neexistuje vrati NULL
 Symbol *symtable_find_function(const SymTable *t, const char *name);
 
+// otvori novy ramec funkcie, premenne z predchadzajucich ramcov nie su vidiet,
+// pouziva sa pri analyze funkcie uprostred inej funkcie
+ErrorCode symtable_frame_enter(SymTable *t);
+
+// zatvori aktualny ramec aj so vsetkymi jeho rozsahmi
+void symtable_frame_leave(SymTable *t);
+
 // otvori novy najvnutornejsi rozsah platnosti pre premenne
 ErrorCode symtable_scope_enter(SymTable *t);
 
@@ -68,7 +75,7 @@ void symtable_scope_leave(SymTable *t);
 // ak uz v tom rozsahu existuje vrati ERR_REDEF
 ErrorCode symtable_add_variable(SymTable *t, const char *name, int line, Symbol **out);
 
-// hlada v rozsahoch od najvnutornejsieho, ak nenajde vrati NULL
+// hlada v rozsahoch aktualneho ramca od najvnutornejsieho, ak nenajde vrati NULL
 Symbol *symtable_find_variable(const SymTable *t, const char *name);
 
 #endif

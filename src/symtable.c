@@ -26,6 +26,12 @@ struct SymTable {
     size_t scope_capacity;
     int next_var_id;
 
+    // index prveho rozsahu aktualneho ramca a zasobnik predchadzajucich
+    size_t frame_base;
+    size_t *frames;
+    size_t frame_count;
+    size_t frame_capacity;
+
     // vsetky vytvorene symboly, aby prezili svoj rozsah platnosti
     Symbol **symbols;
     size_t symbol_count;
@@ -175,10 +181,11 @@ void symtable_destroy(SymTable *t) {
     }
 
     hash_free(&t->functions);
-    while (t->scope_count > 0) {
-        symtable_scope_leave(t);
+    for (size_t i = 0; i < t->scope_count; i++) {
+        hash_free(&t->scopes[i]);
     }
     free(t->scopes);
+    free(t->frames);
 
     for (size_t i = 0; i < t->symbol_count; i++) {
         symbol_free(t->symbols[i]);
@@ -213,6 +220,40 @@ Symbol *symtable_find_function(const SymTable *t, const char *name) {
     return hash_find(&t->functions, name);
 }
 
+ErrorCode symtable_frame_enter(SymTable *t) {
+    if (t->frame_count == t->frame_capacity) {
+        size_t new_capacity = t->frame_capacity * 2;
+        if (new_capacity == 0) {
+            new_capacity = LIST_START_CAPACITY;
+        }
+
+        size_t *new_frames = realloc(t->frames, new_capacity * sizeof(size_t));
+        if (new_frames == NULL) {
+            return ERR_INTERNAL;
+        }
+
+        t->frames = new_frames;
+        t->frame_capacity = new_capacity;
+    }
+
+    t->frames[t->frame_count] = t->frame_base;
+    t->frame_count++;
+    t->frame_base = t->scope_count;
+    return ERR_OK;
+}
+
+void symtable_frame_leave(SymTable *t) {
+    if (t->frame_count == 0) {
+        return;
+    }
+
+    while (t->scope_count > t->frame_base) {
+        symtable_scope_leave(t);
+    }
+    t->frame_count--;
+    t->frame_base = t->frames[t->frame_count];
+}
+
 ErrorCode symtable_scope_enter(SymTable *t) {
     if (t->scope_count == t->scope_capacity) {
         size_t new_capacity = t->scope_capacity * 2;
@@ -239,7 +280,7 @@ ErrorCode symtable_scope_enter(SymTable *t) {
 }
 
 void symtable_scope_leave(SymTable *t) {
-    if (t->scope_count == 0) {
+    if (t->scope_count == t->frame_base) {
         return;
     }
 
@@ -248,7 +289,7 @@ void symtable_scope_leave(SymTable *t) {
 }
 
 ErrorCode symtable_add_variable(SymTable *t, const char *name, int line, Symbol **out) {
-    if (t->scope_count == 0) {
+    if (t->scope_count == t->frame_base) {
         return ERR_INTERNAL;
     }
 
@@ -277,7 +318,7 @@ ErrorCode symtable_add_variable(SymTable *t, const char *name, int line, Symbol 
 }
 
 Symbol *symtable_find_variable(const SymTable *t, const char *name) {
-    for (size_t i = t->scope_count; i > 0; i--) {
+    for (size_t i = t->scope_count; i > t->frame_base; i--) {
         Symbol *symbol = hash_find(&t->scopes[i - 1], name);
         if (symbol != NULL) {
             return symbol;

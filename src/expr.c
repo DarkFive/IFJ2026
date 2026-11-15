@@ -25,7 +25,7 @@ typedef enum {
 #define ER ' '
 
 static const char prec_table[9][9] = {
-    {SH,RD,RD,RD,RD,SH,SH,ER,RD},   //UNARY_MINUS
+    {SH,RD,RD,RD,RD,SH,SH,RD,RD},   //UNARY_MINUS
     {SH,RD,RD,RD,RD,SH,SH,RD,RD},   //MUL_DIV
     {SH,SH,RD,RD,RD,SH,SH,RD,RD},   //ADD_SUB
     {SH,SH,SH,ER,RD,SH,SH,RD,RD},   //REL
@@ -40,7 +40,8 @@ typedef struct StackNode{
     PrecSymbol symbol;    
     TokenType token_type;
     AstNode *ast_node;
-    struct StackNode *next;    
+    int line;
+    struct StackNode *next;
 } StackNode;
 
 static int stack_push(StackNode **top,PrecSymbol symbol,TokenType token_type,AstNode *node)
@@ -52,6 +53,7 @@ static int stack_push(StackNode **top,PrecSymbol symbol,TokenType token_type,Ast
     new_node->symbol = symbol;
     new_node->token_type = token_type;
     new_node->ast_node = node;
+    new_node->line = node != NULL ? node->line : 0;
     new_node->next = *top;
     *top = new_node;
     return 0; 
@@ -81,8 +83,13 @@ static PrecSymbol get_top_terminal(StackNode *top)
     return SYM_END; // Return SYM_END if no terminal is found
 }
 
-static PrecSymbol token_to_prec_symbol(TokenType type,StackNode *stack)
+static PrecSymbol token_to_prec_symbol(TokenType type,StackNode *stack,int open_parens)
 {
+    if(type == T_RPAREN && open_parens == 0)
+    {
+        return SYM_END;
+    }
+
     switch(type)
     {
         case T_IDENT: return SYM_ID;
@@ -188,7 +195,82 @@ static void stack_free(StackNode **top)
     }
 }
 
-AstNode *parse_expression(Scanner *input,ErrorCode *err)
+static ErrorCode parse_call_args(Scanner *input,Token *token,AstNode *call)
+{
+    ErrorCode err = get_token(input, token);
+    if(err != ERR_OK) {
+        return err;
+    }
+    if(token->type == T_RPAREN) {
+        return get_token(input, token);
+    }
+
+    while(1)
+    {
+        AstNode *arg = parse_expression(input, token, &err);
+        if(arg == NULL) {
+            return err;
+        }
+        if(ast_list_push(&call->as.call.args, arg) != ERR_OK) {
+            ast_free(arg);
+            return ERR_INTERNAL;
+        }
+
+        if(token->type == T_COMMA) {
+            err = get_token(input, token);
+            if(err != ERR_OK) {
+                return err;
+            }
+        }else if(token->type == T_RPAREN) {
+            return get_token(input, token);
+        }else{
+            error_report(ERR_SYNTAX, token->line, "expected ',' or ')' in function call arguments");
+            return ERR_SYNTAX;
+        }
+    }
+}
+
+static AstNode *parse_ident_or_call(Scanner *input,Token *token,ErrorCode *err)
+{
+    char *name = token->str;
+    int line = token->line;
+    token->str = NULL;
+
+    *err = get_token(input, token);
+    if(*err != ERR_OK) {
+        free(name);
+        return NULL;
+    }
+
+    if(token->type != T_LPAREN)
+    {
+        AstNode *ident = ast_new(NODE_IDENT, line);
+        if(ident == NULL) {
+            free(name);
+            *err = ERR_INTERNAL;
+            return NULL;
+        }
+        ident->as.ident = name;
+        return ident;
+    }
+
+    AstNode *call = ast_new(NODE_FUNCTION_CALL, line);
+    if(call == NULL) {
+        free(name);
+        *err = ERR_INTERNAL;
+        return NULL;
+    }
+    call->as.call.name = name;
+
+    *err = parse_call_args(input, token, call);
+    if(*err != ERR_OK) {
+        ast_free(call);
+        return NULL;
+    }
+    return call;
+}
+
+AstNode *parse_expression(Scanner *input,Token *token,ErrorCode *err)
 {
     *err = ERR_OK;
     StackNode *stack = NULL;
@@ -198,18 +280,12 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
         return NULL;
     }
 
-    Token current_token;
-    ErrorCode token_err = get_token(input, &current_token);
-    if(token_err != ERR_OK) {
-        *err = token_err;
-        stack_free(&stack);
-        return NULL;
-    }
+    int open_parens = 0;
 
     while(1)
     {
         PrecSymbol top_term = get_top_terminal(stack);
-        PrecSymbol input_sym = token_to_prec_symbol(current_token.type,stack);
+        PrecSymbol input_sym = token_to_prec_symbol(token->type,stack,open_parens);
 
         if(top_term == SYM_END && input_sym == SYM_END)
         {
@@ -230,26 +306,48 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
         char rule = prec_table[top_term][input_sym];
         if (rule == '<' || rule == '=')
         {
+            if (input_sym == SYM_ID && token->type == T_IDENT)
+            {
+                AstNode *leaf = parse_ident_or_call(input, token, err);
+                if(leaf == NULL) {
+                    break;
+                }
+                if(stack_push(&stack,SYM_ID,T_IDENT,leaf) != 0) {
+                    ast_free(leaf);
+                    *err = ERR_INTERNAL;
+                    break;
+                }
+                continue;
+            }
+
             AstNode *leaf = NULL;
             if (input_sym == SYM_ID)
             {
-                leaf = create_leaf_node(&current_token);
+                leaf = create_leaf_node(token);
                 if(leaf == NULL) {
-                    *err = ERR_INTERNAL;                    
+                    *err = ERR_INTERNAL;
                     break;
                 }
+                token->str = NULL;
             }
-            if(stack_push(&stack,input_sym,current_token.type,leaf) != 0) {
+            if(stack_push(&stack,input_sym,token->type,leaf) != 0) {
                 ast_free(leaf);
-                *err = ERR_INTERNAL;                
+                *err = ERR_INTERNAL;
                 break;
             }
+            stack->line = token->line;
 
-            ErrorCode token_err = get_token(input, &current_token);
+            if(input_sym == SYM_LPAREN) {
+                open_parens++;
+            }else if(input_sym == SYM_RPAREN) {
+                open_parens--;
+            }
+
+            ErrorCode token_err = get_token(input, token);
             if(token_err != ERR_OK) {
                 *err = token_err;
                 break;
-            }              
+            }
         }else if (rule == '>')        
         {
             if (top_term == SYM_RPAREN) //grammar E::(E)
@@ -272,10 +370,11 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
 
                 if(second->symbol == SYM_LPAREN) //Case E::()
                 {
+                    int unit_line = second->line;
                     free(rparen);
                     free(second);
 
-                    AstNode *new_ast = ast_new(NODE_UNIT_LITERAL,0);
+                    AstNode *new_ast = ast_new(NODE_UNIT_LITERAL,unit_line);
                     if(new_ast == NULL) {
                         *err = ERR_INTERNAL;
                         break;
@@ -363,7 +462,7 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
                     break;
                 }
 
-                AstNode *new_ast = ast_new(NODE_UNARY_OPERATION,0);
+                AstNode *new_ast = ast_new(NODE_UNARY_OPERATION,op->line);
                 if(new_ast == NULL) {
                     *err = ERR_INTERNAL;
                     ast_free(operand->ast_node);
@@ -469,7 +568,7 @@ AstNode *parse_expression(Scanner *input,ErrorCode *err)
                     break;
                 }
 
-                AstNode *new_ast = ast_new(NODE_BIN_OPERATION,0);
+                AstNode *new_ast = ast_new(NODE_BIN_OPERATION,op->line);
                 if(new_ast == NULL) {
                     *err = ERR_INTERNAL;
                     ast_free(left->ast_node);

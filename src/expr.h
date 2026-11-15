@@ -5,6 +5,6 @@
 #include "error.h"
 #include "scanner.h"
 
-AstNode *parse_expression(Scanner *input,ErrorCode *err);//function for parsing expressions (like: if expr then...)
+AstNode *parse_expression(Scanner *input,Token *token,ErrorCode *err);//function for parsing expressions (like: if expr then...)
 
 #endif

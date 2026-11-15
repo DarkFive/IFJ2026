@@ -56,6 +56,7 @@ ErrorCode ast_param_push(AstParamList *list, char *name, AstType type, int line)
     list->items[list->count].name = name;
     list->items[list->count].type = type;
     list->items[list->count].line = line;
+    list->items[list->count].sym = NULL;
     list->count++;
     return ERR_OK;
 }

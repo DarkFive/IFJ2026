@@ -408,11 +408,35 @@ static ErrorCode analyze_assign(Context *ctx, AstNode *stmt) {
 }
 
 static ErrorCode analyze_return(Context *ctx, AstNode *stmt) {
+    AstType declared = ctx->func->as.func.decl->as.function.return_type;
+    if (declared == TYPE_NONE) {
+        error_report(ERR_TYPE, stmt->line, "funkcia s prikazom return musi mat uvedeny navratovy typ");
+        return ERR_TYPE;
+    }
+
     AstNode *value = stmt->as.return_stmt.value;
     if (value == NULL) {
+        if (declared != TYPE_UNIT) {
+            error_report(ERR_TYPE, stmt->line, "samostatny return je povoleny len vo funkcii typu Unit");
+            return ERR_TYPE;
+        }
         return ERR_OK;
     }
-    return analyze_expr(ctx, value);
+
+    ErrorCode err = analyze_expr(ctx, value);
+    if (err != ERR_OK) {
+        return err;
+    }
+
+    // vo funkcii typu Unit sa hodnota vyhodnoti a zahodi
+    if (declared == TYPE_UNIT) {
+        return ERR_OK;
+    }
+    if (value->value_type == TYPE_BOOL || !is_compatible(declared, value->value_type)) {
+        error_report(ERR_TYPE, stmt->line, "navratova hodnota ma nekompatibilny typ");
+        return ERR_TYPE;
+    }
+    return ERR_OK;
 }
 
 static ErrorCode analyze_statement(Context *ctx, AstNode *stmt) {
@@ -510,6 +534,118 @@ static ErrorCode analyze_params_and_body(Context *ctx) {
     return analyze_expr(ctx, body);
 }
 
+// posledny prikaz zapisany priamo v bloku, NULL pre prazdny blok
+static AstNode *last_statement(AstNode *block) {
+    AstNodeList *statements = &block->as.block.statements;
+    if (statements->count == 0) {
+        return NULL;
+    }
+    return statements->items[statements->count - 1];
+}
+
+// vysledok posledneho prikazu bloku, ktory nie je if ani return
+static AstType result_type(const AstNode *stmt) {
+    if (stmt == NULL) {
+        return TYPE_UNIT;
+    }
+
+    switch (stmt->kind) {
+    case NODE_VAR_DEF:
+    case NODE_ASSIGN:
+    case NODE_WHILE:
+        return TYPE_UNIT;
+
+    default:
+        return stmt->value_type;
+    }
+}
+
+// vsetky vetvy koncia prikazom return, vnorene if sa overia rekurzivne
+static bool all_branches_return(AstNode *if_stmt) {
+    AstNode *branches[] = {last_statement(if_stmt->as.if_stmt.then_block),
+                           last_statement(if_stmt->as.if_stmt.else_block)};
+
+    for (size_t i = 0; i < 2; i++) {
+        AstNode *tail = branches[i];
+        if (tail == NULL) {
+            return false;
+        }
+        if (tail->kind == NODE_IF && all_branches_return(tail)) {
+            continue;
+        }
+        if (tail->kind != NODE_RETURN) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// vysledky vsetkych vetiev su typu Unit, vnorene if sa overia rekurzivne
+static bool all_branches_unit(AstNode *if_stmt) {
+    AstNode *branches[] = {last_statement(if_stmt->as.if_stmt.then_block),
+                           last_statement(if_stmt->as.if_stmt.else_block)};
+
+    for (size_t i = 0; i < 2; i++) {
+        AstNode *tail = branches[i];
+        if (tail != NULL && tail->kind == NODE_IF) {
+            if (!all_branches_unit(tail)) {
+                return false;
+            }
+        } else if ((tail != NULL && tail->kind == NODE_RETURN) || result_type(tail) != TYPE_UNIT) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// skontroluje vysledok tela voci uvedenemu navratovemu typu, alebo z neho typ odvodi
+static ErrorCode check_result(Context *ctx) {
+    AstNode *decl = ctx->func->as.func.decl;
+    AstType declared = decl->as.function.return_type;
+    const char *name = decl->as.function.name;
+
+    // vo funkcii typu Unit sa vysledok tela zahodi
+    if (declared == TYPE_UNIT) {
+        return ERR_OK;
+    }
+
+    AstNode *body = decl->as.function.body;
+    AstNode *tail = body->kind == NODE_BLOCK ? last_statement(body) : body;
+    int line = tail != NULL ? tail->line : decl->line;
+
+    // return sa vyskytuje len vo funkcii s uvedenym typom a hodnotu uz skontroloval
+    if (tail != NULL && tail->kind == NODE_RETURN) {
+        return ERR_OK;
+    }
+
+    if (tail != NULL && tail->kind == NODE_IF) {
+        bool ok = declared != TYPE_NONE ? all_branches_return(tail) : all_branches_unit(tail);
+        if (!ok) {
+            error_report(ERR_TYPE, line, "telo funkcie '%s' nemoze koncit takymto prikazom if", name);
+            return ERR_TYPE;
+        }
+        if (declared == TYPE_NONE) {
+            ctx->func->as.func.return_type = TYPE_UNIT;
+        }
+        return ERR_OK;
+    }
+
+    AstType result = result_type(tail);
+    if (result == TYPE_BOOL) {
+        error_report(ERR_TYPE, line, "pravdivostnu hodnotu nie je mozne vratit");
+        return ERR_TYPE;
+    }
+    if (declared == TYPE_NONE) {
+        ctx->func->as.func.return_type = result;
+        return ERR_OK;
+    }
+    if (!is_compatible(declared, result)) {
+        error_report(ERR_TYPE, line, "vysledok tela funkcie '%s' ma nekompatibilny typ", name);
+        return ERR_TYPE;
+    }
+    return ERR_OK;
+}
+
 // moze byt zavolana aj uprostred analyzy inej funkcie, preto ma vlastny ramec
 static ErrorCode analyze_function(SymTable *t, Symbol *func) {
     Context ctx = {.t = t, .func = func};
@@ -521,8 +657,120 @@ static ErrorCode analyze_function(SymTable *t, Symbol *func) {
     }
     err = analyze_params_and_body(&ctx);
     symtable_frame_leave(t);
+    if (err == ERR_OK) {
+        err = check_result(&ctx);
+    }
 
     func->as.func.state = FUNC_DONE;
+    return err;
+}
+
+// uz prehladane funkcie pri hladani rekurzie
+typedef struct {
+    Symbol **items;
+    size_t count;
+} Visited;
+
+// da sa z uzla volaniami (aj neprimo) dostat do funkcie target
+static bool reaches(const AstNode *node, const Symbol *target, Visited *visited) {
+    if (node == NULL) {
+        return false;
+    }
+
+    switch (node->kind) {
+    case NODE_BLOCK:
+        for (size_t i = 0; i < node->as.block.statements.count; i++) {
+            if (reaches(node->as.block.statements.items[i], target, visited)) {
+                return true;
+            }
+        }
+        return false;
+
+    case NODE_VAR_DEF:
+        return reaches(node->as.var_def.value, target, visited);
+
+    case NODE_ASSIGN:
+        return reaches(node->as.assign.value, target, visited);
+
+    case NODE_RETURN:
+        return reaches(node->as.return_stmt.value, target, visited);
+
+    case NODE_WHILE:
+        return reaches(node->as.while_stmt.condition, target, visited) ||
+               reaches(node->as.while_stmt.body, target, visited);
+
+    case NODE_IF:
+        return reaches(node->as.if_stmt.condition, target, visited) ||
+               reaches(node->as.if_stmt.then_block, target, visited) ||
+               reaches(node->as.if_stmt.else_block, target, visited);
+
+    case NODE_STANDALONE_EXPR:
+        return reaches(node->as.standalone_expr.expr, target, visited);
+
+    case NODE_UNARY_OPERATION:
+        return reaches(node->as.unary.operand, target, visited);
+
+    case NODE_BIN_OPERATION:
+        return reaches(node->as.binary.left, target, visited) ||
+               reaches(node->as.binary.right, target, visited);
+
+    case NODE_FUNCTION_CALL:
+        break;
+
+    default:
+        return false;
+    }
+
+    for (size_t i = 0; i < node->as.call.args.count; i++) {
+        if (reaches(node->as.call.args.items[i], target, visited)) {
+            return true;
+        }
+    }
+
+    Symbol *callee = node->sym;
+    if (callee == target) {
+        return true;
+    }
+    if (callee->as.func.is_builtin) {
+        return false;
+    }
+    for (size_t i = 0; i < visited->count; i++) {
+        if (visited->items[i] == callee) {
+            return false;
+        }
+    }
+
+    visited->items[visited->count] = callee;
+    visited->count++;
+    return reaches(callee->as.func.decl->as.function.body, target, visited);
+}
+
+// funkcia s priamou alebo neprimou rekurziou musi mat uvedeny navratovy typ,
+// rekurziu cez funkcie s uvedenym typom analyza tiel neodhali, preto tento prechod
+static ErrorCode check_recursion(AstNode *program) {
+    AstNodeList *functions = &program->as.program.functions;
+    Visited visited = {.items = malloc(functions->count * sizeof(Symbol *)), .count = 0};
+    if (visited.items == NULL) {
+        return ERR_INTERNAL;
+    }
+
+    ErrorCode err = ERR_OK;
+    for (size_t i = 0; i < functions->count; i++) {
+        AstNode *decl = functions->items[i];
+        if (decl->as.function.return_type != TYPE_NONE) {
+            continue;
+        }
+
+        visited.count = 0;
+        if (reaches(decl->as.function.body, decl->sym, &visited)) {
+            error_report(ERR_TYPE, decl->line, "rekurzivna funkcia '%s' musi mat uvedeny navratovy typ",
+                         decl->as.function.name);
+            err = ERR_TYPE;
+            break;
+        }
+    }
+
+    free(visited.items);
     return err;
 }
 
@@ -548,6 +796,17 @@ ErrorCode semantic_analyze(AstNode *program, SymTable *t) {
                 return err;
             }
         }
+    }
+
+    err = check_recursion(program);
+    if (err != ERR_OK) {
+        return err;
+    }
+
+    // uvedeny typ @main skontroloval prvy prechod, odvodeny je znamy az teraz
+    if (main_decl->sym->as.func.return_type != TYPE_UNIT) {
+        error_report(ERR_TYPE, main_decl->line, "funkcia @main musi mat navratovy typ Unit");
+        return ERR_TYPE;
     }
     return ERR_OK;
 }

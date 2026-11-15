@@ -57,6 +57,9 @@ typedef enum {
 
 typedef struct AstNode AstNode;
 
+// definovany v symtable.h
+struct Symbol;
+
 typedef struct {
     AstNode **items;
     size_t count;
@@ -67,6 +70,7 @@ typedef struct {
     char *name;
     AstType type;
     int line;
+    struct Symbol *sym; // vyplni semantika
 } AstParam;
 
 typedef struct {
@@ -79,6 +83,9 @@ struct AstNode {
     AstNodeKind kind;
     int line;
     AstType value_type; // filled in by semantics
+    // vyplni semantika pre NODE_FUNCTION, NODE_VAR_DEF, NODE_ASSIGN,
+    // NODE_IDENT a NODE_FUNCTION_CALL, inak NULL
+    struct Symbol *sym;
 
     union {
         long long int_value;

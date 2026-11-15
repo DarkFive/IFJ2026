@@ -20,6 +20,12 @@ typedef struct {
 struct SymTable {
     HashTable functions;
 
+    // zasobnik rozsahov platnosti premennych, posledny je najvnutornejsi
+    HashTable *scopes;
+    size_t scope_count;
+    size_t scope_capacity;
+    int next_var_id;
+
     // vsetky vytvorene symboly, aby prezili svoj rozsah platnosti
     Symbol **symbols;
     size_t symbol_count;
@@ -169,6 +175,11 @@ void symtable_destroy(SymTable *t) {
     }
 
     hash_free(&t->functions);
+    while (t->scope_count > 0) {
+        symtable_scope_leave(t);
+    }
+    free(t->scopes);
+
     for (size_t i = 0; i < t->symbol_count; i++) {
         symbol_free(t->symbols[i]);
     }
@@ -200,4 +211,77 @@ ErrorCode symtable_add_function(SymTable *t, const char *name, int line, Symbol 
 
 Symbol *symtable_find_function(const SymTable *t, const char *name) {
     return hash_find(&t->functions, name);
+}
+
+ErrorCode symtable_scope_enter(SymTable *t) {
+    if (t->scope_count == t->scope_capacity) {
+        size_t new_capacity = t->scope_capacity * 2;
+        if (new_capacity == 0) {
+            new_capacity = LIST_START_CAPACITY;
+        }
+
+        HashTable *new_scopes = realloc(t->scopes, new_capacity * sizeof(HashTable));
+        if (new_scopes == NULL) {
+            return ERR_INTERNAL;
+        }
+
+        t->scopes = new_scopes;
+        t->scope_capacity = new_capacity;
+    }
+
+    ErrorCode err = hash_init(&t->scopes[t->scope_count]);
+    if (err != ERR_OK) {
+        return err;
+    }
+
+    t->scope_count++;
+    return ERR_OK;
+}
+
+void symtable_scope_leave(SymTable *t) {
+    if (t->scope_count == 0) {
+        return;
+    }
+
+    t->scope_count--;
+    hash_free(&t->scopes[t->scope_count]);
+}
+
+ErrorCode symtable_add_variable(SymTable *t, const char *name, int line, Symbol **out) {
+    if (t->scope_count == 0) {
+        return ERR_INTERNAL;
+    }
+
+    HashTable *scope = &t->scopes[t->scope_count - 1];
+    if (hash_find(scope, name) != NULL) {
+        return ERR_REDEF;
+    }
+
+    Symbol *symbol = symbol_new(t, name, SYM_VAR, line);
+    if (symbol == NULL) {
+        return ERR_INTERNAL;
+    }
+    symbol->as.var.unique_id = t->next_var_id;
+    t->next_var_id++;
+
+    // pri chybe symbol ostane v t->symbols a uvolni ho symtable_destroy
+    ErrorCode err = hash_insert(scope, symbol);
+    if (err != ERR_OK) {
+        return err;
+    }
+
+    if (out != NULL) {
+        *out = symbol;
+    }
+    return ERR_OK;
+}
+
+Symbol *symtable_find_variable(const SymTable *t, const char *name) {
+    for (size_t i = t->scope_count; i > 0; i--) {
+        Symbol *symbol = hash_find(&t->scopes[i - 1], name);
+        if (symbol != NULL) {
+            return symbol;
+        }
+    }
+    return NULL;
 }

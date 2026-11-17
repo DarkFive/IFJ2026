@@ -1,6 +1,7 @@
 #include "codegen.h"
 #include "ast.h"
 #include "error.h"
+#include "symtable.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +10,7 @@
 static int label_counter = 0; 
 static int var_counter = 0;
 static bool in_main_fc = false;
+static AstNode *current_func = NULL;
 
 typedef struct VarMap{
     const char *var_name;
@@ -242,10 +244,14 @@ ErrorCode Codegen_expr(AstNode *node){
         }
         case NODE_FUNCTION_CALL:{
             for(size_t i = 0; i < node->as.call.args.count; i++){
-                err = Codegen_expr(node->as.call.args.items[i]);
+                AstNode *arg = node->as.call.args.items[i];
+                err = Codegen_expr(arg);
                 if(err != ERR_OK){
                     return err;
                 }                
+                if(node->sym->as.func.param_types[i] == TYPE_DOUBLE && arg->value_type == TYPE_INT){
+                    printf("INT2FLOATS\n");
+                }
             }
 
             printf("CREATEFRAME\n");
@@ -278,6 +284,17 @@ ErrorCode gen_stmt(AstNode *node){
                 return err;
             }
 
+            AstType target_type;
+            if(node->sym != NULL){
+               target_type = node->sym->as.var.type;
+            }else{
+                target_type = node->as.var_def.declared_type;
+            }
+
+            if (target_type == TYPE_DOUBLE && node->as.var_def.value->value_type == TYPE_INT){
+                printf("INT2FLOATS\n");
+            }
+
             int id = scope_add_var(node->as.var_def.name);
             if(id < 0){
                 return ERR_INTERNAL;
@@ -290,6 +307,10 @@ ErrorCode gen_stmt(AstNode *node){
             err = Codegen_expr(node->as.assign.value);
             if(err != ERR_OK){
                 return err;
+            }
+
+            if(node->sym != NULL && node->sym->as.var.type == TYPE_DOUBLE && node->as.assign.value->value_type == TYPE_INT){
+                printf("INT2FLOATS\n");
             }
 
             printf("POPS ");
@@ -381,6 +402,20 @@ ErrorCode gen_stmt(AstNode *node){
                 if (err != ERR_OK){
                     return err;
                 }                
+                
+                AstType ret_type = TYPE_NONE;
+                if(current_func != NULL){                    
+                    if(current_func->sym !=NULL){
+                        ret_type = current_func->sym->as.func.return_type;
+                    }else{
+                        ret_type = current_func->as.function.return_type;
+                    }
+                }
+
+                if(ret_type == TYPE_DOUBLE && node->as.return_stmt.value->value_type == TYPE_INT){
+                    printf("INT2FLOATS\n");
+                }
+
             }else{
                 printf("PUSHS nil@nil\n");
             }
@@ -409,6 +444,7 @@ static ErrorCode gen_function(AstNode *fce_node){
     if(fce_node == NULL || fce_node->kind != NODE_FUNCTION){
         return ERR_INTERNAL;
     }
+    current_func = fce_node;
 
     var_counter = 0;
     scope_reset();
@@ -427,6 +463,7 @@ static ErrorCode gen_function(AstNode *fce_node){
         const char *param_name =  fce_node->as.function.params.items[i].name;
         int id = scope_add_var(param_name);
         if (id<0){
+            scope_reset();
             return ERR_INTERNAL;
         }
 
@@ -441,21 +478,62 @@ static ErrorCode gen_function(AstNode *fce_node){
         return err;
     }
 
-    err = gen_stmt(fce_node->as.function.body);
+    AstNode *body = fce_node->as.function.body;
+    AstType return_type = fce_node->as.function.return_type;
+    bool has_implicit_return = false;
+
+    if (return_type != TYPE_UNIT){
+        if (body->kind != NODE_BLOCK){
+            err = Codegen_expr(body);
+            if (err == ERR_OK && return_type == TYPE_DOUBLE && body->value_type == TYPE_INT){
+                printf("INT2FLOATS\n");
+            }
+            has_implicit_return = true;
+        }else if (body->as.block.statements.count > 0){
+            AstNodeList *stmts = &body->as.block.statements;            
+            AstNode *last = stmts->items[stmts->count-1];
+
+            if (last->kind == NODE_STANDALONE_EXPR){
+                scope_enter();
+                for (size_t i = 0; i < stmts->count - 1; i++){
+                    err = gen_stmt(stmts->items[i]);
+                    if(err != ERR_OK){
+                        scope_exit();
+                        scope_reset();
+                        return err;
+                    }
+                }
+                
+                AstNode *expr = last->as.standalone_expr.expr;
+                err = Codegen_expr(expr);
+                if(err == ERR_OK && return_type == TYPE_DOUBLE && expr->value_type == TYPE_INT){
+                    printf("INT2FLOATS\n");
+                }
+                scope_exit();
+                has_implicit_return = true;
+            }
+        }
+    }
+    
+    if(!has_implicit_return){
+        err = gen_stmt(body);
+    }
+
     scope_reset();
-    if (err != ERR_OK)
-    {
+    if(err != ERR_OK){
         return err;
     }
     
-    printf("PUSHS nil@nil\n");
+    if(!has_implicit_return){
+        printf("PUSHS nil@nil\n");
+    }
     printf("POPFRAME\n");
-    if (fce_node->as.function.is_main){
+    if(fce_node->as.function.is_main){
         printf("EXIT int@0\n");
     }else{
         printf("RETURN\n");
     }
-    
+
     return ERR_OK;
 }
 
@@ -565,8 +643,7 @@ static void gen_buildin()
     printf("POPFRAME\n");
     printf("RETURN\n");
 
-    // 8.subSr(value: String, start: Int, end:Int): String
-    //TO_DO
+    // 8.subSr(value: String, start: Int, end:Int): String    
     printf("\nLABEL $subStr\n");
     printf("PUSHFRAME\n");
     printf("DEFVAR LF@len\n");
@@ -582,7 +659,7 @@ static void gen_buildin()
     printf("GT LF@cond LF@%%param_1 LF@%%param_2\n");
     printf("JUMPIFEQ $substr_err LF@cond bool@true\n");
     printf("LT LF@cond LF@%%param_1 LF@len\n");
-    printf("JUMPIFEQ $substr_err LF@cond bool@false\n");
+    printf("JUMPIFEQ $substr_err LF@cond bool@true\n");
     printf("GT LF@cond LF@%%param_2 LF@len\n");
     printf("JUMPIFEQ $substr_err LF@cond bool@true\n");
     printf("MOVE LF@res string@\n");

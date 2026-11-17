@@ -659,7 +659,7 @@ static void gen_buildin()
     printf("GT LF@cond LF@%%param_1 LF@%%param_2\n");
     printf("JUMPIFEQ $substr_err LF@cond bool@true\n");
     printf("LT LF@cond LF@%%param_1 LF@len\n");
-    printf("JUMPIFEQ $substr_err LF@cond bool@true\n");
+    printf("JUMPIFEQ $substr_err LF@cond bool@false\n");
     printf("GT LF@cond LF@%%param_2 LF@len\n");
     printf("JUMPIFEQ $substr_err LF@cond bool@true\n");
     printf("MOVE LF@res string@\n");

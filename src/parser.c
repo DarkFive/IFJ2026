@@ -9,6 +9,7 @@
 #include "scanner.h"
 #include "semantic.h"
 #include "symtable.h"
+#include "codegen.h"
 
 static Scanner scanner; // lexikalni analyzator, ze ktereho cteme tokeny
 static Token token;     // aktualni token, podle nej se rozhodujeme
@@ -784,7 +785,10 @@ ErrorCode parser_run(void) {
             err = ERR_INTERNAL;
         } else {
             err = semantic_analyze(program, table);
-            // TODO: 3) sem volani generatoru kodu
+            // 3) volani generatoru kodu
+            if(err == ERR_OK){
+                err = Codegen(program);
+            }
             symtable_destroy(table);
         }
     }

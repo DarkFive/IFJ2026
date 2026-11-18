@@ -659,7 +659,7 @@ static void gen_buildin()
     printf("GT LF@cond LF@%%param_1 LF@%%param_2\n");
     printf("JUMPIFEQ $substr_err LF@cond bool@true\n");
     printf("LT LF@cond LF@%%param_1 LF@len\n");
-    printf("JUMPIFEQ $substr_err LF@cond bool@true\n");
+    printf("JUMPIFEQ $substr_err LF@cond bool@false\n");
     printf("GT LF@cond LF@%%param_2 LF@len\n");
     printf("JUMPIFEQ $substr_err LF@cond bool@true\n");
     printf("MOVE LF@res string@\n");
@@ -710,7 +710,7 @@ static void gen_buildin()
 
 
 ErrorCode Codegen(AstNode * program_ast){
-    if(program_ast == NULL){
+    if(program_ast == NULL || program_ast->kind != NODE_PROGRAM){
         return ERR_INTERNAL;
     }
     
@@ -722,38 +722,14 @@ ErrorCode Codegen(AstNode * program_ast){
     printf("DEFVAR GF@$tmp1\n");
     printf("DEFVAR GF@$tmp2\n");
     printf("JUMP $$main\n\n");
-    if(program_ast->kind == NODE_PROGRAM){
-        for (size_t i = 0; i < program_ast->as.program.functions.count; i++){
+    
+    for (size_t i = 0; i < program_ast->as.program.functions.count; i++){
         ErrorCode err = gen_function(program_ast->as.program.functions.items[i]);
         if(err != ERR_OK){
             scope_reset();
             return err;
-        }
-    } 
-    }else {
-        // jen pro test
-        in_main_fc = true;
-        printf("LABEL $$main\n");
-        printf("CREATEFRAME\n");
-        printf("PUSHFRAME\n");
-
-        int defvar_counter = 0;
-        ErrorCode err = collect_defvars_rec(program_ast, &defvar_counter);
-        if (err != ERR_OK) {
-            scope_reset();
-            return err;
-        }
-
-        err = gen_stmt(program_ast);
-        scope_reset();
-        if (err != ERR_OK) {
-            return err;
-        }
-
-        printf("POPFRAME\n");
-        printf("EXIT int@0\n");
+        }    
     }
-       
     gen_buildin();       
     return ERR_OK;
 }

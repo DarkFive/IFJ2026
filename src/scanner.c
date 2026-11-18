@@ -40,6 +40,7 @@ static void unget_char(Scanner *s, int c) {
 }
 
 /// Adds a character to the buffer. Sets failed when memory runs out.
+///AI Write a helper function buffer_add that appends a single character to a dynamically growing string buffer.
 static void buffer_add(Buffer *b, char c) {
     if (b->failed) {
         return;
@@ -686,6 +687,7 @@ ErrorCode get_token(Scanner *s, Token *token) {
         s->has_waiting = true;
     }
 }
+
 
 ErrorCode scanner_init(Scanner *s, FILE *input) {
     memset(s, 0, sizeof(*s));

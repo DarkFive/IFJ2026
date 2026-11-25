@@ -18,6 +18,7 @@ static const Builtin BUILTINS[] = {
     {"readLine", TYPE_STRING, 0, {TYPE_NONE}},
     {"readInt", TYPE_INT, 0, {TYPE_NONE}},
     {"readDouble", TYPE_DOUBLE, 0, {TYPE_NONE}},
+    {"readBoolean", TYPE_BOOL, 0, {TYPE_NONE}},
     {"toStr", TYPE_STRING, 1, {TYPE_NONE}},
     {"toInt", TYPE_INT, 1, {TYPE_DOUBLE}},
     {"strLength", TYPE_INT, 1, {TYPE_STRING}},
@@ -146,19 +147,9 @@ static bool is_compatible(AstType to, AstType from) {
     return to == from || (to == TYPE_DOUBLE && from == TYPE_INT);
 }
 
-// vyraz, ktoreho hodnota sa uklada, priraduje alebo vracia,
-// pravdivostna hodnota sa da pouzit len priamo v podmienke
+// vyraz, ktoreho hodnota sa uklada alebo priraduje, s BOOLTHEN aj pravdivostna
 static ErrorCode analyze_value(Context *ctx, AstNode *node) {
-    ErrorCode err = analyze_expr(ctx, node);
-    if (err != ERR_OK) {
-        return err;
-    }
-
-    if (node->value_type == TYPE_BOOL) {
-        error_report(ERR_TYPE, node->line, "pravdivostnu hodnotu nie je mozne ulozit ani vratit");
-        return ERR_TYPE;
-    }
-    return ERR_OK;
+    return analyze_expr(ctx, node);
 }
 
 static ErrorCode analyze_ident(Context *ctx, AstNode *node) {
@@ -180,8 +171,13 @@ static ErrorCode analyze_unary(Context *ctx, AstNode *node) {
         return err;
     }
 
-    if (!is_numeric(operand->value_type)) {
-        error_report(ERR_TYPE, node->line, "unarny operator sa da pouzit len na cislo");
+    if (node->as.unary.op == UNARY_NOT) {
+        if (operand->value_type != TYPE_BOOL) {
+            error_report(ERR_TYPE, node->line, "operator ! sa da pouzit len na typ Boolean");
+            return ERR_TYPE;
+        }
+    } else if (!is_numeric(operand->value_type)) {
+        error_report(ERR_TYPE, node->line, "unarny minus sa da pouzit len na cislo");
         return ERR_TYPE;
     }
     node->value_type = operand->value_type;
@@ -233,8 +229,14 @@ static ErrorCode analyze_binary(Context *ctx, AstNode *node) {
 
     case BIN_EQ:
     case BIN_NE:
-        // porovnavanie pravdivostnych hodnot by bolo retazenie relacnych operatorov
-        if (numeric || (left == right && left != TYPE_BOOL)) {
+        if (numeric || left == right) {
+            result = TYPE_BOOL;
+        }
+        break;
+
+    case BIN_AND:
+    case BIN_OR:
+        if (left == TYPE_BOOL && right == TYPE_BOOL) {
             result = TYPE_BOOL;
         }
         break;
@@ -271,8 +273,7 @@ static ErrorCode analyze_call(Context *ctx, AstNode *node) {
         }
 
         AstType expected = func->as.func.param_types[i];
-        bool ok = arg->value_type != TYPE_BOOL &&
-                  (expected == TYPE_NONE || is_compatible(expected, arg->value_type));
+        bool ok = expected == TYPE_NONE || is_compatible(expected, arg->value_type);
         if (!ok) {
             error_report(ERR_ARGS, arg->line, "zly typ %zu. argumentu funkcie '%s'", i + 1, name);
             return ERR_ARGS;
@@ -311,6 +312,10 @@ static ErrorCode analyze_expr(Context *ctx, AstNode *node) {
         node->value_type = TYPE_STRING;
         return ERR_OK;
 
+    case NODE_BOOL_LITERAL:
+        node->value_type = TYPE_BOOL;
+        return ERR_OK;
+
     case NODE_UNIT_LITERAL:
         node->value_type = TYPE_UNIT;
         return ERR_OK;
@@ -340,7 +345,7 @@ static ErrorCode analyze_condition(Context *ctx, AstNode *condition) {
     }
 
     if (condition->value_type != TYPE_BOOL) {
-        error_report(ERR_TYPE, condition->line, "podmienka musi byt relacny vyraz");
+        error_report(ERR_TYPE, condition->line, "podmienka musi byt typu Boolean");
         return ERR_TYPE;
     }
     return ERR_OK;
@@ -432,7 +437,7 @@ static ErrorCode analyze_return(Context *ctx, AstNode *stmt) {
     if (declared == TYPE_UNIT) {
         return ERR_OK;
     }
-    if (value->value_type == TYPE_BOOL || !is_compatible(declared, value->value_type)) {
+    if (!is_compatible(declared, value->value_type)) {
         error_report(ERR_TYPE, stmt->line, "navratova hodnota ma nekompatibilny typ");
         return ERR_TYPE;
     }
@@ -465,7 +470,7 @@ static ErrorCode analyze_statement(Context *ctx, AstNode *stmt) {
             return err;
         }
         err = analyze_block(ctx, stmt->as.if_stmt.then_block);
-        if (err != ERR_OK) {
+        if (err != ERR_OK || stmt->as.if_stmt.else_block == NULL) {
             return err;
         }
         return analyze_block(ctx, stmt->as.if_stmt.else_block);
@@ -534,8 +539,12 @@ static ErrorCode analyze_params_and_body(Context *ctx) {
     return analyze_expr(ctx, body);
 }
 
-// posledny prikaz zapisany priamo v bloku, NULL pre prazdny blok
+// posledny prikaz zapisany priamo v bloku, NULL pre prazdny alebo chybajuci blok
+// chybajuce else sa tak sprava ako vetva s ()
 static AstNode *last_statement(AstNode *block) {
+    if (block == NULL) {
+        return NULL;
+    }
     AstNodeList *statements = &block->as.block.statements;
     if (statements->count == 0) {
         return NULL;
@@ -631,10 +640,6 @@ static ErrorCode check_result(Context *ctx) {
     }
 
     AstType result = result_type(tail);
-    if (result == TYPE_BOOL) {
-        error_report(ERR_TYPE, line, "pravdivostnu hodnotu nie je mozne vratit");
-        return ERR_TYPE;
-    }
     if (declared == TYPE_NONE) {
         ctx->func->as.func.return_type = result;
         return ERR_OK;

@@ -8,10 +8,13 @@
 
 typedef enum {
     SYM_UNARY_MINUS,
+    SYM_NOT,
     SYM_MUL_DIV,
     SYM_ADD_SUB,
     SYM_REL,
     SYM_EQ,
+    SYM_AND,
+    SYM_OR,
     SYM_ID,
     SYM_LPAREN,
     SYM_RPAREN,
@@ -24,16 +27,20 @@ typedef enum {
 #define EQ '='
 #define ER ' '
 
-static const char prec_table[9][9] = {
-    {SH,RD,RD,RD,RD,SH,SH,RD,RD},   //UNARY_MINUS
-    {SH,RD,RD,RD,RD,SH,SH,RD,RD},   //MUL_DIV
-    {SH,SH,RD,RD,RD,SH,SH,RD,RD},   //ADD_SUB
-    {SH,SH,SH,ER,RD,SH,SH,RD,RD},   //REL
-    {SH,SH,SH,SH,ER,SH,SH,RD,RD},   //EQ
-    {ER,RD,RD,RD,RD,ER,ER,RD,RD},   //ID
-    {SH,SH,SH,SH,SH,SH,SH,EQ,ER},   //LPAREN
-    {ER,RD,RD,RD,RD,ER,ER,RD,RD},   //RPAREN
-    {SH,SH,SH,SH,SH,SH,SH,ER,ER}    //END
+static const char prec_table[12][12] = {
+//   -  !  */ +- rel == && || id (  )  $
+    {SH,SH,RD,RD,RD,RD,RD,RD,SH,SH,RD,RD},   //UNARY_MINUS
+    {SH,SH,RD,RD,RD,RD,RD,RD,SH,SH,RD,RD},   //NOT
+    {SH,SH,RD,RD,RD,RD,RD,RD,SH,SH,RD,RD},   //MUL_DIV
+    {SH,SH,SH,RD,RD,RD,RD,RD,SH,SH,RD,RD},   //ADD_SUB
+    {SH,SH,SH,SH,ER,RD,RD,RD,SH,SH,RD,RD},   //REL
+    {SH,SH,SH,SH,SH,ER,RD,RD,SH,SH,RD,RD},   //EQ
+    {SH,SH,SH,SH,SH,SH,RD,RD,SH,SH,RD,RD},   //AND
+    {SH,SH,SH,SH,SH,SH,SH,RD,SH,SH,RD,RD},   //OR
+    {ER,ER,RD,RD,RD,RD,RD,RD,ER,ER,RD,RD},   //ID
+    {SH,SH,SH,SH,SH,SH,SH,SH,SH,SH,EQ,ER},   //LPAREN
+    {ER,ER,RD,RD,RD,RD,RD,RD,ER,ER,RD,RD},   //RPAREN
+    {SH,SH,SH,SH,SH,SH,SH,SH,SH,SH,ER,ER}    //END
 };
 
 typedef struct StackNode{
@@ -119,6 +126,10 @@ static PrecSymbol token_to_prec_symbol(TokenType type,StackNode *stack,int open_
         case T_EQ: return SYM_EQ;
         case T_NOT_EQ: return SYM_EQ;
 
+        case T_NOT: return SYM_NOT;
+        case T_AND: return SYM_AND;
+        case T_OR: return SYM_OR;
+
         case T_LPAREN: return SYM_LPAREN;
         case T_RPAREN: return SYM_RPAREN;
 
@@ -161,14 +172,14 @@ static AstNode *create_leaf_node(Token *token)
             }
             break;
         case KW_TRUE:
-            node = ast_new(NODE_INT_LITERAL,token->line);
+            node = ast_new(NODE_BOOL_LITERAL,token->line);
             if (node != NULL)
             {
                 node->as.int_value = 1;
             }
             break;
         case KW_FALSE:
-            node = ast_new(NODE_INT_LITERAL,token->line);
+            node = ast_new(NODE_BOOL_LITERAL,token->line);
             if (node != NULL)
             {
                 node->as.int_value = 0;
@@ -437,7 +448,7 @@ AstNode *parse_expression(Scanner *input,Token *token,ErrorCode *err)
                     *err = ERR_INTERNAL;
                     break;
                 }
-            }else if(top_term == SYM_UNARY_MINUS){ //grammar E::-E
+            }else if(top_term == SYM_UNARY_MINUS || top_term == SYM_NOT){ //grammar E::-E, E::!E
                 StackNode *operand = stack_pop(&stack);
                 StackNode *op = stack_pop(&stack);
                 if(operand == NULL || op == NULL){
@@ -453,7 +464,7 @@ AstNode *parse_expression(Scanner *input,Token *token,ErrorCode *err)
                     break;
                 }
 
-                if(operand->symbol != SYM_EXPR || op->symbol != SYM_UNARY_MINUS || operand->ast_node == NULL) {
+                if(operand->symbol != SYM_EXPR || op->symbol != top_term || operand->ast_node == NULL) {
                     *err = ERR_SYNTAX;
                     ast_free(operand->ast_node);
                     free(operand);
@@ -472,7 +483,7 @@ AstNode *parse_expression(Scanner *input,Token *token,ErrorCode *err)
                     break;
                 }
 
-                new_ast->as.unary.op = UNARY_MINUS;
+                new_ast->as.unary.op = top_term == SYM_NOT ? UNARY_NOT : UNARY_MINUS;
                 new_ast->as.unary.operand = operand->ast_node;
 
                 free(operand);
@@ -557,6 +568,12 @@ AstNode *parse_expression(Scanner *input,Token *token,ErrorCode *err)
                     }else{
                         bin_op = BIN_NE;
                     }
+                }else if (op->symbol == SYM_AND)
+                {
+                    bin_op = BIN_AND;
+                }else if (op->symbol == SYM_OR)
+                {
+                    bin_op = BIN_OR;
                 }else{
                     *err = ERR_SYNTAX;
                     ast_free(right->ast_node);

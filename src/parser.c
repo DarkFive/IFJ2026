@@ -78,6 +78,7 @@ static ErrorCode parse_ident_statement(AstNode **out);
 static ErrorCode parse_return(AstNode **out);
 static ErrorCode parse_while(AstNode **out);
 static ErrorCode parse_if(AstNode **out);
+static ErrorCode parse_else_if(AstNode **out);
 static ErrorCode parse_expression_statement(AstNode **out);
 static ErrorCode add_statement(AstNodeList *list);
 static ErrorCode finish_expression_statement(AstNode *expr, AstNode **out);
@@ -281,6 +282,7 @@ static ErrorCode parse_function_body(AstNode **out) {
     case T_STRING:
     case T_LPAREN:
     case T_MINUS:
+    case T_NOT:
     case KW_TRUE:
     case KW_FALSE: {
         AstNode *expr = NULL;
@@ -371,6 +373,7 @@ static ErrorCode parse_more_params(AstParamList *params) {
 // 19: <type> -> KW_DOUBLE
 // 20: <type> -> KW_STRING
 // 21: <type> -> KW_UNIT
+// 40: <type> -> KW_BOOLEAN
 static ErrorCode parse_type(AstType *out) {
     switch (token.type) {
     case KW_INT:
@@ -389,8 +392,12 @@ static ErrorCode parse_type(AstType *out) {
         *out = TYPE_UNIT;
         return next_token();
 
+    case KW_BOOLEAN:
+        *out = TYPE_BOOL;
+        return next_token();
+
     default:
-        return syntax_error("type (Int, Double, String or Unit)");
+        return syntax_error("type (Int, Double, String, Unit or Boolean)");
     }
 }
 
@@ -434,7 +441,7 @@ static ErrorCode parse_statement_list(AstNodeList *list) {
 // 25: <statement> -> T_IDENT <after_identifier>
 // 26: <statement> -> KW_RETURN <return_value> <statement_end>
 // 27: <statement> -> KW_WHILE <expression> KW_DO <block>
-// 28: <statement> -> KW_IF <expression> KW_THEN <block> KW_ELSE <block>
+// 28: <statement> -> KW_IF <expression> KW_THEN <block> <else_part>
 // 29: <statement> -> <expression_without_id> <statement_end>
 static ErrorCode parse_statement(AstNode **out) {
     switch (token.type) {
@@ -460,6 +467,7 @@ static ErrorCode parse_statement(AstNode **out) {
     case T_STRING:
     case T_LPAREN:
     case T_MINUS:
+    case T_NOT:
     case KW_TRUE:
     case KW_FALSE:
         return parse_expression_statement(out);
@@ -569,7 +577,11 @@ static ErrorCode parse_while(AstNode **out) {
     return ERR_OK;
 }
 
-// 28: <statement> -> KW_IF <expression> KW_THEN <block> KW_ELSE <block>
+// 28: <statement> -> KW_IF <expression> KW_THEN <block> <else_part>
+// 41: <else_part>  -> KW_ELSE <else_body>
+// 42: <else_part>  -> ε
+// 43: <else_body>  -> <block>
+// 44: <else_body>  -> <statement>, kde statement zacina KW_IF (else if)
 static ErrorCode parse_if(AstNode **out) {
     AstNode *node = ast_new(NODE_IF, token.line);
     if (node == NULL) {
@@ -586,11 +598,13 @@ static ErrorCode parse_if(AstNode **out) {
     if (err == ERR_OK) {
         err = parse_block(&node->as.if_stmt.then_block);
     }
-    if (err == ERR_OK) {
-        err = expect(KW_ELSE, "'else' (on its own line, aligned with 'if')");
-    }
-    if (err == ERR_OK) {
-        err = parse_block(&node->as.if_stmt.else_block);
+    if (err == ERR_OK && token.type == KW_ELSE) {
+        err = next_token();
+        if (err == ERR_OK && token.type == KW_IF) {
+            err = parse_else_if(&node->as.if_stmt.else_block);
+        } else if (err == ERR_OK) {
+            err = parse_block(&node->as.if_stmt.else_block);
+        }
     }
 
     if (err != ERR_OK) {
@@ -598,6 +612,31 @@ static ErrorCode parse_if(AstNode **out) {
         return err;
     }
     *out = node;
+    return ERR_OK;
+}
+
+// Vetvu "else if" zabali do bloku s jedinym prikazom if, aby else vetva
+// bola vzdy blok ako pri obycajnom else
+static ErrorCode parse_else_if(AstNode **out) {
+    AstNode *block = ast_new(NODE_BLOCK, token.line);
+    if (block == NULL) {
+        return ERR_INTERNAL;
+    }
+
+    AstNode *inner = NULL;
+    ErrorCode err = parse_if(&inner);
+    if (err == ERR_OK) {
+        err = ast_list_push(&block->as.block.statements, inner);
+        if (err != ERR_OK) {
+            ast_free(inner);
+        }
+    }
+
+    if (err != ERR_OK) {
+        ast_free(block);
+        return err;
+    }
+    *out = block;
     return ERR_OK;
 }
 
@@ -713,6 +752,7 @@ static ErrorCode parse_return_value(AstNode **out) {
     case T_STRING:
     case T_LPAREN:
     case T_MINUS:
+    case T_NOT:
     case KW_TRUE:
     case KW_FALSE:
         return parse_expr(out);

@@ -123,6 +123,7 @@ void ast_free(AstNode *node) {
 
     case NODE_INT_LITERAL:
     case NODE_DOUBLE_LITERAL:
+    case NODE_BOOL_LITERAL:
     case NODE_UNIT_LITERAL:
         break;
 
@@ -192,6 +193,10 @@ static const char *bin_op_name(AstBinaryOp op) {
         return "==";
     case BIN_NE:
         return "!=";
+    case BIN_AND:
+        return "&&";
+    case BIN_OR:
+        return "||";
     }
     return "?";
 }
@@ -282,6 +287,10 @@ void ast_print(const AstNode *node, FILE *out, int depth) {
         fprintf(out, "STRING \"%s\"\n", node->as.string_value);
         break;
 
+    case NODE_BOOL_LITERAL:
+        fprintf(out, "BOOL %s\n", node->as.int_value ? "true" : "false");
+        break;
+
     case NODE_UNIT_LITERAL:
         fprintf(out, "UNIT ()\n");
         break;
@@ -291,7 +300,7 @@ void ast_print(const AstNode *node, FILE *out, int depth) {
         break;
 
     case NODE_UNARY_OPERATION:
-        fprintf(out, "UNARY -\n");
+        fprintf(out, "UNARY %s\n", node->as.unary.op == UNARY_NOT ? "!" : "-");
         ast_print(node->as.unary.operand, out, depth + 1);
         break;
 

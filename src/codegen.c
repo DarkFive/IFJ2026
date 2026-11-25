@@ -138,6 +138,30 @@ static void print_string(const char *str){
 }
 
 
+// && a || sa vyhodnocuju zkratovo: ked lavy operand rozhodne vysledok,
+// pravy sa vobec nevyhodnoti
+static ErrorCode gen_short_circuit(AstNode *node){
+    int id = label_counter++;
+    const char *decides = node->as.binary.op == BIN_AND ? "false" : "true";
+
+    ErrorCode err = Codegen_expr(node->as.binary.left);
+    if(err != ERR_OK){
+        return err;
+    }
+    printf("PUSHS bool@%s\n", decides);
+    printf("JUMPIFEQS $logic_short_%d\n", id);
+
+    err = Codegen_expr(node->as.binary.right);
+    if(err != ERR_OK){
+        return err;
+    }
+    printf("JUMP $logic_end_%d\n", id);
+    printf("LABEL $logic_short_%d\n", id);
+    printf("PUSHS bool@%s\n", decides);
+    printf("LABEL $logic_end_%d\n", id);
+    return ERR_OK;
+}
+
 ErrorCode Codegen_expr(AstNode *node){
     if(node == NULL){
         return ERR_INTERNAL;
@@ -155,6 +179,9 @@ ErrorCode Codegen_expr(AstNode *node){
         case NODE_STRING_LITERAL:
             print_string(node->as.string_value);
             break;
+        case NODE_BOOL_LITERAL:
+            printf("PUSHS bool@%s\n", node->as.int_value ? "true" : "false");
+            break;
         case NODE_UNIT_LITERAL:
             printf("PUSHS nil@nil\n");            
             break;
@@ -163,6 +190,12 @@ ErrorCode Codegen_expr(AstNode *node){
             print_lf_var(node->as.ident);            
             break;
         case NODE_UNARY_OPERATION:            
+            if(node->as.unary.op == UNARY_NOT){
+                err = Codegen_expr(node->as.unary.operand);
+                if (err != ERR_OK) return err;
+                printf("NOTS\n");
+                break;
+            }
             if(node->as.unary.operand->value_type == TYPE_DOUBLE){
                 printf("PUSHS float@0x0p+0\n");
             }else{
@@ -175,6 +208,10 @@ ErrorCode Codegen_expr(AstNode *node){
         case NODE_BIN_OPERATION:{
             AstType left_type = node->as.binary.left->value_type;
             AstType right_type = node->as.binary.right->value_type;
+
+            if(node->as.binary.op == BIN_AND || node->as.binary.op == BIN_OR){
+                return gen_short_circuit(node);
+            }
                         
             err = Codegen_expr(node->as.binary.left);
             if(err != ERR_OK){
@@ -591,6 +628,20 @@ static void gen_buildin()
     printf("POPFRAME\n");
     printf("RETURN\n");
     
+    // readBoolean(): Boolean
+    printf("\nLABEL $readBoolean\n");
+    printf("PUSHFRAME\n");
+    printf("DEFVAR LF@res\n");
+    printf("DEFVAR LF@type\n");
+    printf("READ LF@res bool\n");
+    printf("TYPE LF@type LF@res\n");
+    printf("JUMPIFNEQ $readBoolean_ok LF@type string@nil\n");
+    printf("MOVE LF@res bool@false\n");
+    printf("LABEL $readBoolean_ok\n");
+    printf("PUSHS LF@res\n");
+    printf("POPFRAME\n");
+    printf("RETURN\n");
+
     // 5.toStr(Vale: Any): String
     printf("\nLABEL $toStr\n");
     printf("PUSHFRAME\n");

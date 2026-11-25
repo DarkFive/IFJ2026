@@ -31,6 +31,7 @@ typedef enum {
     NODE_INT_LITERAL,
     NODE_DOUBLE_LITERAL,
     NODE_STRING_LITERAL,
+    NODE_BOOL_LITERAL,
     NODE_UNIT_LITERAL,
     NODE_IDENT,
     NODE_UNARY_OPERATION,
@@ -39,7 +40,8 @@ typedef enum {
 } AstNodeKind;
 
 typedef enum {
-    UNARY_MINUS
+    UNARY_MINUS,
+    UNARY_NOT
 } AstUnaryOp;
 
 typedef enum {
@@ -51,8 +53,10 @@ typedef enum {
     BIN_LE, 
     BIN_GT, 
     BIN_GE, 
-    BIN_EQ, 
-    BIN_NE  
+    BIN_EQ,
+    BIN_NE,
+    BIN_AND,
+    BIN_OR
 } AstBinaryOp;
 
 typedef struct AstNode AstNode;
@@ -133,7 +137,7 @@ struct AstNode {
         struct {
             AstNode *condition;
             AstNode *then_block;
-            AstNode *else_block;
+            AstNode *else_block; // NULL when else is missing
         } if_stmt;
 
         struct {

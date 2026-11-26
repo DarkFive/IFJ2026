@@ -47,7 +47,7 @@ static void scope_reset(){
 static int scope_add_var(const char *var_name) {
     VarMap *new_var = malloc(sizeof(VarMap));
     if(new_var == NULL) {
-        return -1; // Memory allocation failed
+        return -1; // zlyhala alokacia pamate
     }
     new_var->var_name = var_name;
     new_var->var_id = var_counter++;
@@ -63,7 +63,7 @@ static int scope_lookup_var(const char *var_name) {
             return current->var_id;
         }
     }
-    return -1; // Variable not found
+    return -1; // premenna sa nenasla
 }
 
 static void print_lf_var(const char *var_name){

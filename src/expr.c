@@ -87,7 +87,7 @@ static PrecSymbol get_top_terminal(StackNode *top)
         }
         current = current->next;
     }
-    return SYM_END; // Return SYM_END if no terminal is found
+    return SYM_END; // ak sa nenajde ziadny terminal, vrati SYM_END
 }
 
 static PrecSymbol token_to_prec_symbol(TokenType type,StackNode *stack,int open_parens)
@@ -361,7 +361,7 @@ AstNode *parse_expression(Scanner *input,Token *token,ErrorCode *err)
             }
         }else if (rule == '>')        
         {
-            if (top_term == SYM_RPAREN) //grammar E::(E)
+            if (top_term == SYM_RPAREN) //pravidlo E::(E)
             {
                 StackNode *rparen = stack_pop(&stack);
                 StackNode *second = stack_pop(&stack);
@@ -379,7 +379,7 @@ AstNode *parse_expression(Scanner *input,Token *token,ErrorCode *err)
                     break;
                 }
 
-                if(second->symbol == SYM_LPAREN) //Case E::()
+                if(second->symbol == SYM_LPAREN) //pripad E::()
                 {
                     int unit_line = second->line;
                     free(rparen);
@@ -396,7 +396,7 @@ AstNode *parse_expression(Scanner *input,Token *token,ErrorCode *err)
                         *err = ERR_INTERNAL;
                         break;
                     }
-                }else{ //Case E::(E)
+                }else{ //pripad E::(E)
                     StackNode *lparen = stack_pop(&stack);
                     if(lparen == NULL || lparen->symbol != SYM_LPAREN || second->symbol != SYM_EXPR) {
                         *err = ERR_SYNTAX;
@@ -430,7 +430,7 @@ AstNode *parse_expression(Scanner *input,Token *token,ErrorCode *err)
                         break;
                     }
                 }                                
-            }else if (top_term == SYM_ID) //grammar E::i
+            }else if (top_term == SYM_ID) //pravidlo E::i
             {
                 StackNode *literal = stack_pop(&stack);
                 if(literal == NULL) {
@@ -448,7 +448,7 @@ AstNode *parse_expression(Scanner *input,Token *token,ErrorCode *err)
                     *err = ERR_INTERNAL;
                     break;
                 }
-            }else if(top_term == SYM_UNARY_MINUS || top_term == SYM_NOT){ //grammar E::-E, E::!E
+            }else if(top_term == SYM_UNARY_MINUS || top_term == SYM_NOT){ //pravidlo E::-E, E::!E
                 StackNode *operand = stack_pop(&stack);
                 StackNode *op = stack_pop(&stack);
                 if(operand == NULL || op == NULL){
@@ -495,7 +495,7 @@ AstNode *parse_expression(Scanner *input,Token *token,ErrorCode *err)
                     break;
                 }
 
-            }else{ //grammar E::E op E
+            }else{ //pravidlo E::E op E
 
                 StackNode *right = stack_pop(&stack);
                 StackNode *op = stack_pop(&stack);

@@ -8,12 +8,12 @@
 #include "error.h"
 
 typedef enum {
-    TYPE_NONE, // type not written in the source
+    TYPE_NONE, // typ nie je uvedeny v zdrojovom kode
     TYPE_INT,
     TYPE_DOUBLE,
     TYPE_STRING,
     TYPE_UNIT,
-    TYPE_BOOL // result of a comparison
+    TYPE_BOOL // vysledok porovnania
 } AstType;
 
 typedef enum {
@@ -86,7 +86,7 @@ typedef struct {
 struct AstNode {
     AstNodeKind kind;
     int line;
-    AstType value_type; // filled in by semantics
+    AstType value_type; // vyplni semantika
     // vyplni semantika pre NODE_FUNCTION, NODE_VAR_DEF, NODE_ASSIGN,
     // NODE_IDENT a NODE_FUNCTION_CALL, inak NULL
     struct Symbol *sym;
@@ -105,7 +105,7 @@ struct AstNode {
             char *name;
             bool is_main;
             AstParamList params;
-            AstType return_type; // TYPE_NONE when not written
+            AstType return_type; // TYPE_NONE, ak nie je uvedeny
             AstNode *body;
         } function;
 
@@ -115,7 +115,7 @@ struct AstNode {
 
         struct {
             char *name;
-            AstType declared_type; // TYPE_NONE when not written
+            AstType declared_type; // TYPE_NONE, ak nie je uvedeny
             bool is_mutable;       // var = true, val = false
             AstNode *value;
         } var_def;
@@ -126,7 +126,7 @@ struct AstNode {
         } assign;
 
         struct {
-            AstNode *value; // NULL for plain return
+            AstNode *value; // NULL pri samostatnom return
         } return_stmt;
 
         struct {
@@ -137,7 +137,7 @@ struct AstNode {
         struct {
             AstNode *condition;
             AstNode *then_block;
-            AstNode *else_block; // NULL when else is missing
+            AstNode *else_block; // NULL, ak chyba else
         } if_stmt;
 
         struct {
@@ -162,19 +162,19 @@ struct AstNode {
     } as;
 };
 
-// creates a new zeroed node, returns NULL when out of memory
+// vytvori novy vynulovany uzol, pri nedostatku pamate vrati NULL
 AstNode *ast_new(AstNodeKind kind, int line);
 
-// adds node to the end of list, returns ERR_INTERNAL when out of memory
+// prida uzol na koniec zoznamu, pri nedostatku pamate vrati ERR_INTERNAL
 ErrorCode ast_list_push(AstNodeList *list, AstNode *node);
 
-// adds parameter to the end of list, returns ERR_INTERNAL when out of memory
+// prida parameter na koniec zoznamu, pri nedostatku pamate vrati ERR_INTERNAL
 ErrorCode ast_param_push(AstParamList *list, char *name, AstType type, int line);
 
-// frees node with all its children and strings, NULL is allowed
+// uvolni uzol so vsetkymi potomkami a retazcami, NULL je povolene
 void ast_free(AstNode *node);
 
-// prints the tree for debugging, depth = indentation level
+// vypise strom na ladenie, depth = uroven odsadenia
 void ast_print(const AstNode *node, FILE *out, int depth);
 
 #endif

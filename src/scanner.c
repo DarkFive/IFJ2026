@@ -11,7 +11,7 @@ typedef struct {
     bool failed;
 } Buffer;
 
-/// Reads the next character and counts lines.
+/// Precita dalsi znak a pocita riadky.
 static int next_char(Scanner *s) {
     int c;
     if (s->returned_count > 0) {
@@ -27,7 +27,7 @@ static int next_char(Scanner *s) {
     return c;
 }
 
-/// Puts a character back so it is read again. Up to 4 at once.
+/// Vrati znak spat, aby sa precital znova. Naraz najviac 4 znaky.
 static void unget_char(Scanner *s, int c) {
     if (c == EOF || s->returned_count == 4) {
         return;
@@ -39,7 +39,7 @@ static void unget_char(Scanner *s, int c) {
     s->returned_count++;
 }
 
-/// Adds a character to the buffer. Sets failed when memory runs out.
+/// Prida znak do bufferu. Ked dojde pamat, nastavi failed.
 ///AI Write a helper function buffer_add that appends a single character to a dynamically growing string buffer.
 static void buffer_add(Buffer *b, char c) {
     if (b->failed) {
@@ -63,7 +63,7 @@ static void buffer_add(Buffer *b, char c) {
     b->data[b->length] = '\0';
 }
 
-/// Tells if a word is a keyword. Returns T_IDENT if it is not.
+/// Zisti, ci je slovo klucove. Ak nie je, vrati T_IDENT.
 static TokenType keyword_type(const char *word) {
     if (strcmp(word, "def") == 0) return KW_DEF;
     if (strcmp(word, "do") == 0) return KW_DO;
@@ -106,7 +106,7 @@ typedef enum {
     S_AFTER_COMMENT
 } State;
 
-/// Skips spaces and comments, then reads one token, EOL or EOF.
+/// Preskoci medzery a komentare, potom precita jeden token, EOL alebo EOF.
 static ErrorCode read_lexeme(Scanner *s, Token *token) {
     State state = S_START;
     Buffer text = {NULL, 0, 0, false};

@@ -2,7 +2,7 @@
 
 #include <stdlib.h>
 
-// starting size of a list, doubled every time it gets full
+// pociatocna velkost zoznamu, pri zaplneni sa zdvojnasobi
 #define LIST_START_CAPACITY 8
 
 AstNode *ast_new(AstNodeKind kind, int line) {
@@ -61,7 +61,7 @@ ErrorCode ast_param_push(AstParamList *list, char *name, AstType type, int line)
     return ERR_OK;
 }
 
-// frees every node in the list and then the array itself
+// uvolni vsetky uzly zoznamu a potom samotne pole
 static void free_node_list(AstNodeList *list) {
     for (size_t i = 0; i < list->count; i++) {
         ast_free(list->items[i]);

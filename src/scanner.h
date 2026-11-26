@@ -110,13 +110,13 @@ typedef struct {
     int waiting_indent;
 } Scanner;
 
-/// Prepares the scanner to read from the given file.
+/// Pripravi scanner na citanie zo zadaneho suboru.
 ErrorCode scanner_init(Scanner *s, FILE *input);
 
-/// Frees memory used by the scanner.
+/// Uvolni pamat scannera.
 void scanner_free(Scanner *s);
 
-/// Gives the next token. Free its str later with free().
+/// Vrati dalsi token. Jeho str treba neskor uvolnit cez free().
 ErrorCode get_token(Scanner *s, Token *token);
 
 #endif

@@ -462,13 +462,16 @@ def badRec(n: Int) =
     val x = badRec(3)
 ' 6
 
-# 12. Sémantická chyba 6: Pokus o uložení relačního výrazu (Bool) do proměnné
-run_compile_err "err09_bool_in_var" \
+# 12. BOOLTHEN: Uložení relačního výrazu (Boolean) do proměnné je povolené
+run_valid "09_bool_in_var" \
 'import ifj26.*
 
 @main def main(): Unit =
     val flag = 5 > 3
-' 6
+    print(flag)
+' \
+"" \
+"true"
 
 # 13. Sémantická chyba 6: Zakázaná implicitní konverze Double -> Int
 run_compile_err "err10_double_to_int_implicit" \
@@ -1737,15 +1740,18 @@ run_compile_err "err39_sem_unary_minus_on_string" \
     val x = -"ahoj"
 ' 6
 
-# 14. SEMANTIKA (Chyba 6): Odvození návratového typu funkce z výrazu s relačním operátorem (Bool nelze vrátit)
-run_compile_err "err40_sem_inferred_bool_return" \
+# 14. BOOLTHEN: Odvození návratového typu Boolean z výrazu s relačním operátorem
+run_valid "40_sem_inferred_bool_return" \
 'import ifj26.*
 
 def isPositive(x: Int) = x > 0
 
 @main def main(): Unit =
     val b = isPositive(5)
-' 6
+    print(b)
+' \
+"" \
+"true"
 
 # 15. SEMANTIKA (Chyba 5): Předání hodnoty typu Unit jako argumentu pro Int parametr
 run_compile_err "err41_sem_unit_passed_to_int" \
@@ -2183,13 +2189,17 @@ run_compile_err "err69_syntax_while_missing_do" \
         i = i + 1
 ' 2
 
-# 9. Syntaktická chyba 2: Chybějící větev else u příkazu if (v základním zadání bez BOOLTHEN je else povinné)
-run_compile_err "err70_syntax_if_without_else" \
+# 9. BOOLTHEN: Větev else u příkazu if je nepovinná
+run_valid "70_if_without_else" \
 'import ifj26.*
 @main def main(): Unit =
     if 1 == 1 then
         print(1)
-' 2
+    if 1 == 2 then
+        print(2)
+' \
+"" \
+"1"
 
 # 10. Sémantická chyba 3: Proměnná definovaná uvnitř těla cyklu while použitá až za cyklem
 run_compile_err "err71_sem_while_var_out_of_scope" \

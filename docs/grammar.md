@@ -26,7 +26,7 @@
 25  <statement>              -> T_IDENT <after_identifier>
 26  <statement>              -> KW_RETURN <return_value> <statement_end>
 27  <statement>              -> KW_WHILE <expression> KW_DO <block>
-28  <statement>              -> KW_IF <expression> KW_THEN <block> KW_ELSE <block>
+28  <statement>              -> KW_IF <expression> KW_THEN <block> <else_part>
 29  <statement>              -> <expression_without_id> <statement_end>
 30  <more_statements>        -> <statement> <more_statements>
 31  <more_statements>        -> ε
@@ -38,4 +38,9 @@
 37  <after_identifier>       -> <expression_rest> <statement_end>
 38  <return_value>           -> <expression>
 39  <return_value>           -> ε
+40  <type>                   -> KW_BOOLEAN
+41  <else_part>              -> KW_ELSE <else_body>
+42  <else_part>              -> ε
+43  <else_body>              -> <block>
+44  <else_body>              -> KW_IF <expression> KW_THEN <block> <else_part>
 ```

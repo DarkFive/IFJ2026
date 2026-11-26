@@ -1,0 +1,297 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[slovak]{babel}
+\usepackage{lmodern}
+\usepackage[left=2cm,right=2cm,top=2.2cm,bottom=2.2cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{pdflscape}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{nosep}
+\setlength{\parskip}{0.4em}
+\setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{2em}
+
+\newcommand{\id}[1]{\texttt{#1}}
+
+\begin{document}
+
+\begin{titlepage}
+\centering
+{\Large Vysoké učení technické v Brně\\Fakulta informačních technologií\par}
+\vspace{4cm}
+{\Huge\bfseries Implementácia prekladača\\imperatívneho jazyka IFJ26\par}
+\vspace{1cm}
+{\Large Dokumentácia k projektu z predmetov IFJ a IAL\par}
+\vspace{0.6cm}
+{\Large Varianta \textbf{TRP-izp}\par}
+\vspace{2.5cm}
+
+\begin{tabular}{llll}
+\toprule
+Meno & Login & Osobné číslo & Body \\
+\midrule
+\textbf{Oliver Horniak} & xhornio00 & \textit{xhornio00} & 25\,\% \\
+Jan Čejka               & xcejkaj00 & \textit{xcejkaj00} & 25\,\% \\
+David Potěmkin          & xpotemd00 & \textit{xpotemd00} & 25\,\% \\
+Ivan Smatana            & xsmatai00 & \textit{xsmatai00} & 25\,\% \\
+\bottomrule
+\end{tabular}
+
+\vspace{1.2cm}
+\begin{tabular}{ll}
+Rozšírenia: & FUNEXP, BOOLTHEN \\
+Repozitár:  & \url{https://github.com/DarkFive/IFJ2026} \\
+\end{tabular}
+
+\vfill
+{\large Brno, \today\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{Rozdelenie práce}
+
+Body máme rozdelené rovnomerne, každý robil jednu časť prekladača.
+
+\begin{itemize}
+  \item \textbf{Oliver Horniak} -- kostra projektu, \id{Makefile}, lexikálny analyzátor, správa repozitára.
+  \item \textbf{Jan Čejka} -- precedenčná analýza výrazov, generovanie kódu.
+  \item \textbf{David Potěmkin} -- gramatika, AST a syntaktický analyzátor.
+  \item \textbf{Ivan Smatana} -- tabuľka symbolov a sémantická analýza.
+\end{itemize}
+
+\section{Spolupráca, testovanie, formátovanie}
+
+\begin{itemize}
+  \item Kód máme na GitHube. Jednotlivé časti prekladača vznikali vo vlastných vetvách a do \id{main}
+        išli cez pull request, ktorý pred zlúčením pozrel ďalší člen tímu. Zlučoval vedúci.
+  \item Rozhrania medzi modulmi (\id{scanner.h}, \id{ast.h}, \id{symtable.h}) sme dohodli vopred,
+        aby sme mohli pracovať naraz.
+  \item Testujeme end-to-end testami (\id{make test}), pamäť kontrolujeme valgrindom a sanitizérmi
+        (\id{DEBUG=1}), kód kontrolujeme nástrojmi \id{cppcheck} a \id{clang-tidy} (\id{make check}).
+  \item Formátovanie: \id{clang-format} so štýlom LLVM (\id{make format}).
+\end{itemize}
+
+\section{Architektúra}
+
+Prekladač číta program zo \id{stdin} a cieľový kód IFJcode26 vypisuje na \id{stdout}.
+Celý preklad riadi \id{parser\_run}. Parser si od scannera pýta tokeny jeden po druhom a stavia
+AST, výrazy prenechá precedenčnej analýze. Nad hotovým stromom beží sémantická analýza, ktorá
+pracuje s tabuľkou symbolov a do uzlov AST dopíše typy a odkazy na symboly. Generátor kódu potom
+prejde AST a vypíše inštrukcie. Každá funkcia vracia \id{ErrorCode}, prvá chyba preklad ukončí
+a \id{error.c} vypíše hlásenie na \id{stderr}.
+
+\section{Lexikálna analýza}
+
+Scanner je konečný automat napísaný ako jeden \id{switch} (\id{read\_lexeme}). Automat je kvôli
+prehľadnosti rozdelený na tri obrázky so spoločným počiatočným stavom \textsf{S}: identifikátory
+a čísla, reťazce a komentáre, operátory. Dvojitý kruh je koncový stav a pod jeho názvom je typ
+vráteného tokenu. Chýbajúci prechod znamená lexikálnu chybu 1.
+
+Odchýlky od konečného automatu:
+\begin{itemize}
+  \item Odsadenie nerieši automat, ale funkcia \id{get\_token}. Pri prvom tokene riadku porovná počet
+        medzier so zásobníkom úrovní a vydá \id{T\_INDENT} alebo potrebný počet \id{T\_DEDENT}.
+        Vo vnútri zátvoriek sa koniec riadku ignoruje.
+  \item Vnorené blokové komentáre počítajú hĺbku počítadlom a pamätajú si, či bol v komentári
+        koniec riadku.
+  \item Pri \id{.}, \id{e}, \id{E}, \id{d} a \id{D} za číslom scanner číta dopredu. Ak ďalší znak
+        nesedí, prečítané znaky vráti na vstup, takže \id{1.toString} sú tokeny \id{T\_INT},
+        \id{T\_DOT} a \id{T\_IDENT}.
+  \item Kľúčové slová sa rozlišujú až po prečítaní celého identifikátora.
+\end{itemize}
+
+\begin{landscape}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth,height=0.9\textheight,keepaspectratio]{obr1_identifikatory_cisla}
+  \caption{Identifikátory a čísla}
+\end{figure}
+\end{landscape}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth,height=0.9\textheight,keepaspectratio]{obr2_retazce_komentare}
+  \caption{Reťazce a komentáre}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth,height=0.9\textheight,keepaspectratio]{obr3_operatory}
+  \caption{Operátory}
+\end{figure}
+
+\section{Syntaktická analýza}
+
+Program a príkazy analyzujeme rekurzívnym zostupom: každý neterminál má vlastnú funkciu a pravidlo
+sa vyberá podľa aktuálneho tokenu. Výraz je pre túto časť jeden terminál (\id{<expression>},
+\id{<expression\_without\_id>}, \id{<expression\_rest>}), spracuje ho precedenčná analýza.
+
+Príkaz začínajúci identifikátorom (\id{x = 1}, \id{f(x)}, \id{x + 1}) pošleme rovno do precedenčnej
+analýzy. Ak sa zastaví na \id{=}, ide o priradenie, inak o samostatný výraz.
+
+\subsection{LL gramatika}
+
+Pravidlá 40 až 44 pridáva rozšírenie BOOLTHEN.
+
+{\small
+\begin{longtable}{@{}r@{\hspace{0.6em}}l@{\hspace{0.4em}}c@{\hspace{0.4em}}>{\raggedright\arraybackslash}p{10.2cm}@{}}
+1 & \texttt{<program>} & $\to$ & \texttt{KW\_IMPORT T\_IDENT T\_DOT T\_MUL T\_EOL <function\_list> T\_EOF} \\
+2 & \texttt{<function\_list>} & $\to$ & \texttt{<function\_def> <function\_list>} \\
+3 & \texttt{<function\_list>} & $\to$ & \texttt{$\varepsilon$} \\
+4 & \texttt{<function\_def>} & $\to$ & \texttt{<main\_annotation> KW\_DEF T\_IDENT T\_LPAREN <params> T\_RPAREN <type\_annotation> T\_ASSIGN <function\_body>} \\
+5 & \texttt{<main\_annotation>} & $\to$ & \texttt{T\_AT\_MAIN <opt\_newline>} \\
+6 & \texttt{<main\_annotation>} & $\to$ & \texttt{$\varepsilon$} \\
+7 & \texttt{<params>} & $\to$ & \texttt{<param> <more\_params>} \\
+8 & \texttt{<params>} & $\to$ & \texttt{$\varepsilon$} \\
+9 & \texttt{<type\_annotation>} & $\to$ & \texttt{T\_COLON <type>} \\
+10 & \texttt{<type\_annotation>} & $\to$ & \texttt{$\varepsilon$} \\
+11 & \texttt{<function\_body>} & $\to$ & \texttt{<expression> T\_EOL} \\
+12 & \texttt{<function\_body>} & $\to$ & \texttt{<block>} \\
+13 & \texttt{<opt\_newline>} & $\to$ & \texttt{T\_EOL} \\
+14 & \texttt{<opt\_newline>} & $\to$ & \texttt{$\varepsilon$} \\
+15 & \texttt{<param>} & $\to$ & \texttt{T\_IDENT T\_COLON <type>} \\
+16 & \texttt{<more\_params>} & $\to$ & \texttt{T\_COMMA <param> <more\_params>} \\
+17 & \texttt{<more\_params>} & $\to$ & \texttt{$\varepsilon$} \\
+18 & \texttt{<type>} & $\to$ & \texttt{KW\_INT} \\
+19 & \texttt{<type>} & $\to$ & \texttt{KW\_DOUBLE} \\
+20 & \texttt{<type>} & $\to$ & \texttt{KW\_STRING} \\
+21 & \texttt{<type>} & $\to$ & \texttt{KW\_UNIT} \\
+22 & \texttt{<block>} & $\to$ & \texttt{T\_EOL T\_INDENT <statement\_list> T\_DEDENT} \\
+23 & \texttt{<statement\_list>} & $\to$ & \texttt{<statement> <more\_statements>} \\
+24 & \texttt{<statement>} & $\to$ & \texttt{<var\_kind> T\_IDENT <type\_annotation> T\_ASSIGN <expression> <statement\_end>} \\
+25 & \texttt{<statement>} & $\to$ & \texttt{T\_IDENT <after\_identifier>} \\
+26 & \texttt{<statement>} & $\to$ & \texttt{KW\_RETURN <return\_value> <statement\_end>} \\
+27 & \texttt{<statement>} & $\to$ & \texttt{KW\_WHILE <expression> KW\_DO <block>} \\
+28 & \texttt{<statement>} & $\to$ & \texttt{KW\_IF <expression> KW\_THEN <block> <else\_part>} \\
+29 & \texttt{<statement>} & $\to$ & \texttt{<expression\_without\_id> <statement\_end>} \\
+30 & \texttt{<more\_statements>} & $\to$ & \texttt{<statement> <more\_statements>} \\
+31 & \texttt{<more\_statements>} & $\to$ & \texttt{$\varepsilon$} \\
+32 & \texttt{<var\_kind>} & $\to$ & \texttt{KW\_VAL} \\
+33 & \texttt{<var\_kind>} & $\to$ & \texttt{KW\_VAR} \\
+34 & \texttt{<statement\_end>} & $\to$ & \texttt{T\_SEMICOLON} \\
+35 & \texttt{<statement\_end>} & $\to$ & \texttt{T\_EOL} \\
+36 & \texttt{<after\_identifier>} & $\to$ & \texttt{T\_ASSIGN <expression> <statement\_end>} \\
+37 & \texttt{<after\_identifier>} & $\to$ & \texttt{<expression\_rest> <statement\_end>} \\
+38 & \texttt{<return\_value>} & $\to$ & \texttt{<expression>} \\
+39 & \texttt{<return\_value>} & $\to$ & \texttt{$\varepsilon$} \\
+40 & \texttt{<type>} & $\to$ & \texttt{KW\_BOOLEAN} \\
+41 & \texttt{<else\_part>} & $\to$ & \texttt{KW\_ELSE <else\_body>} \\
+42 & \texttt{<else\_part>} & $\to$ & \texttt{$\varepsilon$} \\
+43 & \texttt{<else\_body>} & $\to$ & \texttt{<block>} \\
+44 & \texttt{<else\_body>} & $\to$ & \texttt{KW\_IF <expression> KW\_THEN <block> <else\_part>} \\\end{longtable}
+}
+
+\begin{landscape}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\linewidth,height=0.9\textheight,keepaspectratio]{obr4_ll_tabulka}
+  \caption{LL tabuľka}
+\end{figure}
+\end{landscape}
+
+\subsection{Precedenčná analýza výrazov}
+
+Výrazy spracúvame precedenčnou analýzou zdola nahor so zásobníkom vo forme zoznamu. Pri každej
+redukcii vznikne uzol AST.
+
+\begin{itemize}
+  \item Výraz končí prvým tokenom, ktorý do neho nepatrí (napr. \id{EOL}, \id{then}, \id{,}), alebo
+        \id{)} bez páru.
+  \item Unárne mínus poznáme podľa toho, že pred ním nie je operand.
+  \item Volanie funkcie je pre tabuľku jeden operand \id{i}. Argumentom volania môže byť ľubovoľný
+        výraz (FUNEXP), argumenty sa spracujú rekurzívnym volaním tej istej funkcie a vyhodnocujú sa
+        zľava doprava.
+  \item Operátor \id{!} má rovnakú prioritu ako unárne mínus. Operátor \id{\&\&} je pod \id{==}
+        a \id{!=}, operátor \id{||} má najnižšiu prioritu.
+  \item \id{==} a \id{!=} sú bez asociativity: \id{a == b == c} je chyba 2, \id{(a == b) == c} je
+        v poriadku.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.85\textwidth,height=0.9\textheight,keepaspectratio]{obr5_precedencna_tabulka}
+  \caption{Precedenčná tabuľka}
+\end{figure}
+
+\section{Sémantická analýza a tabuľka symbolov}
+
+\paragraph{Tabuľka symbolov} je tabuľka s rozptýlenými položkami s otvorenou adresáciou
+a lineárnym skúšaním, hashovacia funkcia je djb2~\cite{djb2}. Keď sa zaplní na $3/4$, zdvojnásobí
+sa. Funkcie sú v jednej tabuľke, premenné majú jednu tabuľku na každý blok, takže vnútorná premenná
+môže zatieniť vonkajšiu.
+
+\paragraph{Sémantická analýza} najprv vloží do tabuľky všetky funkcie (dajú sa volať aj pred
+definíciou) a skontroluje \id{@main}. Potom prejde telá funkcií, kontroluje premenné, typy
+a argumenty a do AST dopíše typy. Chýbajúci návratový typ odvodí z tela funkcie, rekurzívna funkcia
+ho musí mať uvedený.
+
+\section{Rozšírenia}
+
+\subsection{FUNEXP}
+
+Volanie funkcie je v precedenčnej analýze jeden operand \id{i}. Keď za identifikátorom nasleduje
+\id{(}, argumenty sa prečítajú rekurzívnym volaním precedenčnej analýzy. Sémantická analýza
+kontroluje počet a typy argumentov aj vo vnútri výrazov. Generátor vyhodnotí argumenty na dátový
+zásobník, presunie ich do dočasného rámca a zavolá funkciu. Výsledok ostane na zásobníku ako hodnota
+operandu.
+
+\subsection{BOOLTHEN}
+
+\begin{itemize}
+  \item \id{Boolean} je plnohodnotný typ: dá sa uložiť do premennej, odovzdať ako parameter a vrátiť
+        z funkcie.
+  \item Operandy \id{!}, \id{\&\&} a \id{||} musia byť typu \id{Boolean}, inak je to chyba 6.
+        Podmienkou \id{if} a \id{while} môže byť ľubovoľný výraz typu \id{Boolean}.
+  \item Vetva \id{else} je nepovinná, \id{else if} parser zabalí do bloku s jediným príkazom \id{if}.
+        Pri kontrole návratovej hodnoty sa chýbajúce \id{else} správa ako vetva s \id{()}.
+  \item \id{\&\&} a \id{||} sa vyhodnocujú skratovo. Ľavý operand porovnáme inštrukciou
+        \id{JUMPIFEQS} s \id{false} pri \id{\&\&} alebo s \id{true} pri \id{||}. Ak už rozhodol
+        o výsledku, pravý operand sa preskočí.
+  \item Vstavaná funkcia \id{readBoolean} používa \id{READ} s typom \id{bool} a pri konci vstupu
+        vráti \id{false}.
+\end{itemize}
+
+\section{Popis modulov}
+
+\begin{description}[style=nextline, leftmargin=2.2cm, font=\ttfamily\bfseries]
+  \item[main.c] spustí preklad a vráti jeho návratový kód.
+  \item[error.c/h] návratové kódy a výpis chýb na \id{stderr}.
+  \item[scanner.c/h] lexikálny analyzátor, vracia tokeny vrátane \id{INDENT}/\id{DEDENT}.
+  \item[parser.c/h] syntaktický analyzátor rekurzívnym zostupom, stavia AST a riadi celý preklad.
+  \item[expr.c/h] precedenčná analýza výrazov.
+  \item[ast.c/h] uzly abstraktného syntaktického stromu a práca s nimi.
+  \item[symtable.c/h] tabuľka symbolov (TRP-izp).
+  \item[semantic.c/h] sémantické kontroly a odvodenie typov.
+  \item[codegen.c/h] generovanie cieľového kódu IFJcode26.
+\end{description}
+
+\section{Využitie AI}
+
+Používali sme Claude Code a autocomplete kódu v editore.
+
+\paragraph{Postup.} AI sme zadávali konkrétne, ohraničené úlohy, napríklad časť modulu, opravu
+nájdenej chyby alebo sadu testov. Výsledok sme prečítali, preložili a overili end-to-end testami
+v interprete \id{ic26int}.
+
+\paragraph{Na čo sme AI použili.} Vysvetlenie nejasných častí zadania, hľadanie chýb, kostru projektu
+a \id{Makefile}, automatické testy a určité časti kódu ktoré su označené.
+
+\paragraph{Problémy.} Prvý návrh scannera mal veľa malých funkcií a bol ťažko čitateľný, prepísali sme
+ho na jednu hlavnú funkciu s niekoľkými pomocnými. Tri staré testy po pridaní BOOLTHEN očakávali
+chybu pri konštrukciách, ktoré rozšírenie povoľuje, a museli sme ich upraviť.
+\begin{thebibliography}{9}
+\addcontentsline{toc}{section}{Literatúra}
+\bibitem{djb2} \textsc{Yigit, O.} \emph{Hash Functions} [online]. York University [cit. 2026-11-26].
+  Dostupné z: \url{http://www.cse.yorku.ca/~oz/hash.html}. Funkcia djb2, autor Daniel J. Bernstein.
+\end{thebibliography}
+
+\end{document}

@@ -1,3 +1,5 @@
+# Autor: Oliver Horniak (xhornio00)
+
 # Cile:
 #   make / make build   - preklad
 #   make check          - staticka analyza (cppcheck, clang-tidy),
@@ -22,7 +24,7 @@ endif
 TARGET = ifj26
 SRCDIR = src
 OBJDIR = obj
-LOGIN = xlogin00
+LOGIN = xhornio00
 
 SRCS = $(wildcard $(SRCDIR)/*.c)
 HDRS = $(wildcard $(SRCDIR)/*.h)
@@ -76,11 +78,16 @@ valgrind: build
 	VALGRIND=1 ./tests/run_tests.sh ./$(TARGET)
 
 zip: clean
-	@test -f dokumentace.pdf || { echo "zip: chybi dokumentace.pdf"; exit 1; }
+	@test -f docs/latex/dokumentace.pdf || { echo "zip: chybi docs/latex/dokumentace.pdf"; exit 1; }
 	@test -f rozdeleni || { echo "zip: chybi soubor rozdeleni"; exit 1; }
-	rm -f $(LOGIN).zip
-	zip -r $(LOGIN).zip Makefile rozdeleni dokumentace.pdf $(SRCDIR) tests \
-		-x '*/.*' -x '.*' -x '__MACOSX/*'
+	rm -rf zip_tmp $(LOGIN).zip
+	mkdir -p zip_tmp/tests
+	cp Makefile rozdeleni zip_tmp/
+	cp docs/latex/dokumentace.pdf zip_tmp/dokumentace.pdf
+	cp -r $(SRCDIR) zip_tmp/$(SRCDIR)
+	cp tests/run_tests.sh zip_tmp/tests/
+	cd zip_tmp && zip -r ../$(LOGIN).zip . -x '.*' '*/.*' '__MACOSX/*'
+	rm -rf zip_tmp
 
 clean:
-	rm -rf $(OBJDIR) $(TARGET) $(LOGIN).zip
+	rm -rf $(OBJDIR) $(TARGET) $(LOGIN).zip zip_tmp

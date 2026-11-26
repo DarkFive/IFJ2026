@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Autor: Jan Cejka (xcejkaj00)
+#        Ivan Smatana (xsmatai00)
 set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

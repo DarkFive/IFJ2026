@@ -1,3 +1,7 @@
+/*
+ * Autor: Ivan Smatana (xsmatai00)
+ */
+
 #ifndef IFJ26_SEMANTIC_H
 #define IFJ26_SEMANTIC_H
 
